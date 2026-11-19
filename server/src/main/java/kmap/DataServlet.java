@@ -190,6 +190,7 @@ public class DataServlet
                     resp.setContentType("image/webp");
                     resp.setContentLength((int) cachedFile.length());
                     resp.setHeader("Cache-Control", "public, max-age=86400");
+                    resp.setHeader("X-Robots-Tag", "noindex");
                     try (InputStream fis = new BufferedInputStream(new FileInputStream(cachedFile))) {
                         IOUtils.copy(fis, resp.getOutputStream());
                     }
@@ -229,6 +230,7 @@ public class DataServlet
         resp.setContentType(type);
         resp.setContentLength(data.length);
         resp.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        resp.setHeader("X-Robots-Tag", "noindex");
         resp.getOutputStream().write(data);
         resp.getOutputStream().flush();
     }

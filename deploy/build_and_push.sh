@@ -11,21 +11,21 @@ TARGET="${1:-all}"
 
 build_and_push_server() {
   echo "==> Building kmap-server..."
-  docker build -f deploy/server.docker -t "${REGISTRY}/kmap-server:latest" .
+  docker build --pull -f deploy/server.docker -t "${REGISTRY}/kmap-server:latest" .
   echo "==> Pushing kmap-server to registry..."
   docker push "${REGISTRY}/kmap-server:latest"
 }
 
 build_and_push_frontend() {
   echo "==> Building kmap-frontend..."
-  docker build -f deploy/frontend.docker -t "${REGISTRY}/kmap-frontend:latest" .
+  docker build --pull -f deploy/frontend.docker -t "${REGISTRY}/kmap-frontend:latest" .
   echo "==> Pushing kmap-frontend to registry..."
   docker push "${REGISTRY}/kmap-frontend:latest"
 }
 
 build_and_push_snappy() {
   echo "==> Building kmap-snappy..."
-  docker build -f deploy/snappy.docker -t "${REGISTRY}/kmap-snappy:latest" .
+  docker build --pull -f deploy/snappy.docker -t "${REGISTRY}/kmap-snappy:latest" .
   echo "==> Pushing kmap-snappy to registry..."
   docker push "${REGISTRY}/kmap-snappy:latest"
 }

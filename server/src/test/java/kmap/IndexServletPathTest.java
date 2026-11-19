@@ -1,6 +1,11 @@
 package kmap;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Matcher;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class IndexServletPathTest {
@@ -39,5 +44,53 @@ public class IndexServletPathTest {
             title = "Aufgaben auf KMap";
         }
         assertEquals("Aufgaben auf KMap", title);
+    }
+
+    @Test
+    public void testExercisePath() {
+        String[] path = "exercise/Mathematik/Zufallsexperimente/Laplace-Experiment/Lostrommel".split("/");
+        assertEquals(5, path.length);
+        assertEquals("exercise", path[0]);
+        String url = JsonLD.SERVER + URLs.encodePath("app", "exercise", path[1], path[2], path[3], path[4]);
+        assertEquals("https://kmap.eu/app/exercise/Mathematik/Zufallsexperimente/Laplace-Experiment/Lostrommel", url);
+    }
+
+    @Test
+    public void testIsImageFile() {
+        assertTrue(JsonLD.isImageFile("test.png"));
+        assertTrue(JsonLD.isImageFile("test.jpg"));
+        assertTrue(JsonLD.isImageFile("test.svg"));
+        assertFalse(JsonLD.isImageFile(""));
+        assertFalse(JsonLD.isImageFile(null));
+        assertFalse(JsonLD.isImageFile("test.ggb"));
+        assertFalse(JsonLD.isImageFile("test.pdf"));
+    }
+
+    @Test
+    public void testTitleReplacement() {
+        String template1 = "<html><head><title>KMap - Wissen mit Zusammenhang</title></head></html>";
+        String title = "Mathematik - Differentialrechnung";
+        String replaced1 = template1.replaceFirst("<title>[^<]*</title>", "<title>" + Matcher.quoteReplacement(title) + "</title>");
+        assertEquals("<html><head><title>Mathematik - Differentialrechnung</title></head></html>", replaced1);
+
+        String template2 = "<html><head><title>KMap</title></head></html>";
+        String replaced2 = template2.replaceFirst("<title>[^<]*</title>", "<title>" + Matcher.quoteReplacement(title) + "</title>");
+        assertEquals("<html><head><title>Mathematik - Differentialrechnung</title></head></html>", replaced2);
+    }
+
+    @Test
+    public void testLoadFallbackIndex(@TempDir Path tempDir) throws Exception {
+        String classpathDefault = IndexServlet.loadFallbackIndex(null);
+        assertNotNull(classpathDefault);
+        assertTrue(classpathDefault.contains("<kmap-main></kmap-main>"));
+
+        String classpathSlash = IndexServlet.loadFallbackIndex("/index.html");
+        assertEquals(classpathDefault, classpathSlash);
+
+        Path customFile = tempDir.resolve("custom.html");
+        Files.writeString(customFile, "<html><title>Custom</title></html>");
+        assertEquals("<html><title>Custom</title></html>", IndexServlet.loadFallbackIndex(customFile.toString()));
+
+        assertNull(IndexServlet.loadFallbackIndex("/does/not/exist.html"));
     }
 }

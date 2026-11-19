@@ -6,25 +6,30 @@ COPY client/package*.json ./
 RUN npm ci || npm install
 
 COPY client/ ./
-RUN npm run build
+RUN npm run build && \
+    rm -f dist/*.map
+
+# Generate fallback self-signed SSL certs in builder stage
+RUN apk add --no-cache openssl && \
+    mkdir -p /ssl && \
+    openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+        -keyout /ssl/www.kmap.eu.key \
+        -out /ssl/www.kmap.eu.crt \
+        -subj "/CN=kmap.eu"
 
 # ── Stage 2: Nginx Webserver ────────────────────────────────────────
 FROM nginx:alpine
 
-# Copy built frontend assets
+# Copy built frontend assets (single copy, symlink root index)
 COPY --from=builder /app/dist /usr/share/nginx/html/app
-RUN cp -r /usr/share/nginx/html/app/* /usr/share/nginx/html/
+RUN ln -sf app/index.html /usr/share/nginx/html/index.html && \
+    ln -sf app/robots.txt /usr/share/nginx/html/robots.txt && \
+    ln -sf app/favicon.ico /usr/share/nginx/html/favicon.ico
 
 # Copy Nginx server configuration
 COPY prod/nginx/conf/kmap.conf /etc/nginx/conf.d/default.conf
 
-# Generate fallback self-signed SSL certs so nginx starts even if no volume is mounted yet
-RUN mkdir -p /etc/nginx/ssl && \
-    apk add --no-cache openssl && \
-    openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-        -keyout /etc/nginx/ssl/www.kmap.eu.key \
-        -out /etc/nginx/ssl/www.kmap.eu.crt \
-        -subj "/CN=kmap.eu" && \
-    apk del openssl
+# Copy fallback self-signed SSL certs from builder stage
+COPY --from=builder /ssl /etc/nginx/ssl
 
 EXPOSE 80 443

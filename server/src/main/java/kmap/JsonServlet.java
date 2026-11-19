@@ -19,7 +19,6 @@ public class JsonServlet extends HttpServlet {
         try {
             properties = new Properties();
             properties.putAll(Config.get());
-            properties.setProperty("context.path", getServletContext().getRealPath("/"));
             getServletContext().setAttribute("properties", properties);
             authentication = new Authentication(properties);
         }

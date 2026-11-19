@@ -1,19 +1,22 @@
-# ── Stage 1: Build Java WAR with Maven ──────────────────────────────
-FROM maven:3.9-eclipse-temurin-21 AS builder
-WORKDIR /build
-
-# Copy server sources (configuration is NOT part of the image, it is mounted at runtime as /config)
-COPY server/pom.xml /build/server/
-COPY server/src /build/server/src
-
+# ── Stage 1: Build Java JAR + lib/ with Maven ───────────────────────
+FROM maven:3.9-eclipse-temurin-25 AS builder
 WORKDIR /build/server
-RUN mvn clean package -DskipTests
 
-# ── Stage 2: Jetty 11 Runtime ──────────────────────────────────────
-FROM jetty:11-jre21-alpine
+COPY server/pom.xml .
+RUN mvn -q dependency:go-offline
 
-# Copy server.war into Jetty's webapps directory
-COPY --from=builder /build/server/target/server.war /var/lib/jetty/webapps/server.war
+COPY server/src ./src
+COPY client/index.html ./src/main/resources/index.html
+RUN mvn -q package -DskipTests
 
-USER jetty
+# ── Stage 2: Embedded Jetty 12 Runtime ──────────────────────────────
+FROM eclipse-temurin:25-jre
+RUN groupadd -r kmap && useradd -r -g kmap kmap
+
+WORKDIR /opt/kmap
+COPY --from=builder /build/server/target/lib ./lib
+COPY --from=builder /build/server/target/server.jar ./server.jar
+
+USER kmap
 EXPOSE 8080
+ENTRYPOINT ["java", "-XX:-UseBASE64Intrinsics", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-jar", "server.jar"]

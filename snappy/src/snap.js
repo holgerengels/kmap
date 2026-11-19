@@ -62,7 +62,11 @@ function determineHeight(url) {
 }
 
 (async () => {
-    browser = await puppeteer.launch({args: ['--disable-dev-shm-usage', '--no-sandbox'] });
+    const launchOptions = { args: ['--disable-dev-shm-usage', '--no-sandbox'] };
+    if (process.env.PUPPETEER_EXECUTABLE_PATH) {
+        launchOptions.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+    }
+    browser = await puppeteer.launch(launchOptions);
 
     const requestListener = async function (req, res) {
         try {

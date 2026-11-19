@@ -1,8 +1,11 @@
 # kmap.eu/
 
-# Allow crawling of all content
 User-agent: *
-Disallow:
+Disallow: /server/
+Allow: /server/sitemap/
+Allow: /server/feed/
+Allow: /server/mundo/
+Allow: /server/edutags/
 
 Sitemap: https://kmap.eu/server/sitemap/Mathematik
 Sitemap: https://kmap.eu/server/sitemap/Physik

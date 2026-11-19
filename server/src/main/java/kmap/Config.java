@@ -51,6 +51,10 @@ public final class Config {
         return cached;
     }
 
+    static synchronized void reset() {
+        cached = null;
+    }
+
     static Path resolve() throws IOException {
         String location = System.getProperty(SYSTEM_PROPERTY);
         if (isBlank(location))

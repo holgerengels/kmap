@@ -1,21 +1,15 @@
 package kmap;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
-import javax.json.Json;
-import javax.json.JsonArrayBuilder;
-import javax.json.JsonObjectBuilder;
 import java.io.IOException;
-import java.io.StringWriter;
-import java.io.Writer;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 
-import static kmap.JSON.*;
-import static kmap.URLs.encodePath;
+import static kmap.JSON.isMissingOrNull;
+import static kmap.JSON.string;
 import static kmap.Server.readProperties;
+import static kmap.URLs.encodePath;
 
 public class JsonLD {
     static String SERVER = "https://kmap.eu/";
@@ -24,11 +18,15 @@ public class JsonLD {
         String subject = JSON.string(card, "subject");
         String chapter = JSON.string(card, "chapter");
         String topic = JSON.string(card, "topic");
-        String title = topic != null ? chapter  + " - " + topic : chapter;
+        String title = topic != null ? chapter + " - " + topic : chapter;
         String description = isMissingOrNull(card, "meta") ? string(card, "summary") : string(card, "meta");
         if (description == null) description = "KMap kartographiert Wissen mit Zusammenhang";
-        String image = JSON.string(card, "thumb") != null
-                ? SERVER + encodePath("server", "data", subject, chapter, topic, JSON.string(card, "thumb")) + "?instance=root"
+        String thumb = JSON.string(card, "thumb");
+        boolean isImageThumb = isImageFile(thumb);
+        String image = isImageThumb
+                ? SERVER + encodePath("server", "data", subject, chapter, topic, thumb) + "?instance=root"
+                : (subject != null && chapter != null && topic != null && !"_".equals(topic))
+                    ? SERVER + encodePath("snappy", subject, chapter, topic) + ".png"
                 : "https://kmap.eu/app/icons/KMap-Logo-cropped.png";
         String keywords = JSON.string(card, "keywords", "");
         if (!keywords.isEmpty()) keywords += ", ";
@@ -36,89 +34,110 @@ public class JsonLD {
         String created = JSON.date(card, "created", System.currentTimeMillis());
         String modified = JSON.date(card, "modified", JSON.loong(card, "created", System.currentTimeMillis()));
 
-        Writer writer = new StringWriter();
-        Map<String, String> config = new HashMap<>();
-        // config.put(JsonGenerator.PRETTY_PRINTING, "");
-        Json.createWriterFactory(config).createWriter(writer).writeObject(Json.createObjectBuilder()
-                .add("@context", "https://schema.org")
-                .add("@type", "WebPage")
-                .add("breadcrumb", breadCrumbs(subject, chapter, topic))
-                .add("mainEntity", Json.createObjectBuilder()
-                        .add("@type", "Article")
-                        .add("headline", title)
-                        .add("name", title)
-                        .add("description", description)
-                        .add("keywords", keywords)
-                        .add("mainEntityOfPage", SERVER + encodePath("app", "browser", subject, chapter, topic))
-                        .add("image", image)
-                        .add("datePublished", created)
-                        .add("dateModified", modified)
-                        .add("author", string(card, "author") != null
-                                ? Json.createObjectBuilder()
-                                .add("@type", "Person")
-                                .add("name", string(card, "author"))
-                                : Json.createObjectBuilder()
-                                .add("@type", "Organization")
-                                .add("name", "KMap Team")
-                        )
-                        .add("publisher", Json.createObjectBuilder()
-                                .add("@type", "Organization")
-                                .add("name", "KMap Team")
-                                .add("email", "hengels@gmail.com")
-                                .add("logo", Json.createObjectBuilder()
-                                        .add("@type", "ImageObject")
-                                        .add("url", "https://kmap.eu/app/icons/KMap-Logo-cropped.png")
-                                )
-                        )
-                        .add("license", "https://creativecommons.org/licenses/by-sa/4.0/")
-                        .add("inLanguage", Json.createArrayBuilder().add("de"))
-                        .add("audience", Json.createArrayBuilder().add("Lerner/in"))
-                        .add("about", Json.createArrayBuilder().add(subject))
-                        .add("learningResourceType", Json.createArrayBuilder().add("Text"))
-                        .add("thumbnailUrl", SERVER + encodePath("snappy", subject, chapter, topic) + ".png")
-                        .addAll(arrayFromString("educationalLevel", string(card, "educationalLevel")))
-                        .addAll(arrayFromString("oeh:educationalContext", string(card, "educationalContext")))
-                        .addAll(optional("typicalAgeRange", string(card, "typicalAgeRange")))
-                )
-                .build());
-
-        return writer.toString();
-    }
-
-    private JsonObjectBuilder breadCrumbs(String... breadcrumbs) {
-        JsonArrayBuilder arrayBuilder = Json.createArrayBuilder();
-        AtomicInteger index = new AtomicInteger();
-        Arrays.stream(breadcrumbs).map(b ->
-            Json.createObjectBuilder()
-                    .add("@type", "ListItem")
-                    .add("position", index.incrementAndGet())
-                    .add("name", b)
-                    .add("item", SERVER + "app/browser/" + (index.get() == 1
-                            ? encodePath(breadcrumbs[0], breadcrumbs[0])
-                            : encodePath(Arrays.copyOfRange(breadcrumbs, 0, index.get()))))
-        ).forEach(arrayBuilder::add);
-
-        return Json.createObjectBuilder()
-                .add("@context", "https://schema.org")
-                .add("@type", "BreadcrumbList")
-                .add("itemListElement", arrayBuilder);
-    }
-
-    JsonObjectBuilder arrayFromString(String name, String string) {
-        JsonObjectBuilder objectBuilder = Json.createObjectBuilder();
-        if (string != null) {
-            JsonArrayBuilder arrayBuilder = Json.createArrayBuilder();
-            Arrays.stream(string.split(",")).map(String::trim).forEach(arrayBuilder::add);
-            objectBuilder.add(name, arrayBuilder);
+        String authorName = string(card, "author");
+        JsonObject author = new JsonObject();
+        if (authorName != null) {
+            author.addProperty("@type", "Person");
+            author.addProperty("name", authorName);
         }
-        return objectBuilder;
-    }
-    JsonObjectBuilder optional(String name, String string) {
-        JsonObjectBuilder objectBuilder = Json.createObjectBuilder();
-        if (string != null) {
-            objectBuilder.add(name, string);
+        else {
+            author.addProperty("@type", "Organization");
+            author.addProperty("name", "KMap Team");
         }
-        return objectBuilder;
+
+        JsonObject logo = new JsonObject();
+        logo.addProperty("@type", "ImageObject");
+        logo.addProperty("url", "https://kmap.eu/app/icons/KMap-Logo-cropped.png");
+
+        JsonObject publisher = new JsonObject();
+        publisher.addProperty("@type", "Organization");
+        publisher.addProperty("name", "KMap Team");
+        publisher.addProperty("email", "hengels@gmail.com");
+        publisher.add("logo", logo);
+
+        JsonObject mainEntity = new JsonObject();
+        mainEntity.addProperty("@type", "Article");
+        mainEntity.addProperty("headline", title);
+        mainEntity.addProperty("name", title);
+        mainEntity.addProperty("description", description);
+        mainEntity.addProperty("keywords", keywords);
+        mainEntity.addProperty("mainEntityOfPage", SERVER + encodePath("app", "browser", subject, chapter, topic));
+        mainEntity.addProperty("image", image);
+        mainEntity.addProperty("datePublished", created);
+        mainEntity.addProperty("dateModified", modified);
+        mainEntity.add("author", author);
+        mainEntity.add("publisher", publisher);
+        mainEntity.addProperty("license", "https://creativecommons.org/licenses/by-sa/4.0/");
+        mainEntity.add("inLanguage", stringArray("de"));
+        mainEntity.add("audience", stringArray("Lerner/in"));
+        mainEntity.add("about", stringArray(subject));
+        mainEntity.add("learningResourceType", stringArray("Text"));
+        mainEntity.addProperty("thumbnailUrl", SERVER + encodePath("snappy", subject, chapter, topic) + ".png");
+        addArrayFromString(mainEntity, "educationalLevel", string(card, "educationalLevel"));
+        addArrayFromString(mainEntity, "oeh:educationalContext", string(card, "educationalContext"));
+        addOptional(mainEntity, "typicalAgeRange", string(card, "typicalAgeRange"));
+
+        JsonObject root = new JsonObject();
+        root.addProperty("@context", "https://schema.org");
+        root.addProperty("@type", "WebPage");
+        root.add("breadcrumb", breadCrumbs(subject, chapter, topic));
+        root.add("mainEntity", mainEntity);
+
+        return root.toString();
+    }
+
+    private JsonObject breadCrumbs(String... breadcrumbs) {
+        JsonArray list = new JsonArray();
+        for (int i = 0; i < breadcrumbs.length; i++) {
+            int position = i + 1;
+            String itemPath = i == 0
+                    ? encodePath(breadcrumbs[0], breadcrumbs[0])
+                    : encodePath(Arrays.copyOfRange(breadcrumbs, 0, position));
+
+            JsonObject item = new JsonObject();
+            item.addProperty("@type", "ListItem");
+            item.addProperty("position", position);
+            item.addProperty("name", breadcrumbs[i]);
+            item.addProperty("item", SERVER + "app/browser/" + itemPath);
+            list.add(item);
+        }
+
+        JsonObject result = new JsonObject();
+        result.addProperty("@context", "https://schema.org");
+        result.addProperty("@type", "BreadcrumbList");
+        result.add("itemListElement", list);
+        return result;
+    }
+
+    static boolean isImageFile(String filename) {
+        if (filename == null || filename.isBlank())
+            return false;
+        String lower = filename.toLowerCase();
+        return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                || lower.endsWith(".svg") || lower.endsWith(".webp") || lower.endsWith(".gif");
+    }
+
+    private static JsonArray stringArray(String... values) {
+        JsonArray array = new JsonArray();
+        for (String value : values) {
+            array.add(value);
+        }
+        return array;
+    }
+
+    private static void addArrayFromString(JsonObject target, String name, String value) {
+        if (value == null)
+            return;
+        JsonArray array = new JsonArray();
+        for (String part : value.split(",")) {
+            array.add(part.trim());
+        }
+        target.add(name, array);
+    }
+
+    private static void addOptional(JsonObject target, String name, String value) {
+        if (value != null)
+            target.addProperty(name, value);
     }
 
     public static void main(String[] args) throws IOException {

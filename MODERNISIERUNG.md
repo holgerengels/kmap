@@ -7,7 +7,7 @@ Ziel: Der Server wird schlanker, nutzt einen aktuellen Stack und ist einfacher z
 | Build | Maven, `war` | Maven, `jar` + `lib/` |
 | Laufzeit | Jetty 11 (Community-Support beendet) als Container, WAR-Deployment | Embedded Jetty 12 (ee10, Servlet 6.0), `java -jar` |
 | Konfiguration | `web.xml` + `jetty-web.xml` | eine Klasse `kmap.Main` |
-| Docker-Basis | `jetty:11-jre21-alpine` | `eclipse-temurin:21-jre-alpine` (später 25) |
+| Docker-Basis | `jetty:11-jre21-alpine` | `eclipse-temurin:25-jre` |
 | Threads | Plattform-Threads | optional virtuelle Threads |
 
 Was sich **nicht** ändert: URLs (`/server/...`), Port 8080, nginx-Konfiguration, `config.json`, Frontend, snappy, MongoDB.
@@ -30,10 +30,10 @@ Was sich **nicht** ändert: URLs (`/server/...`), Port 8080, nginx-Konfiguration
 
 Läuft noch auf Jetty 11 und kann separat deployt werden.
 
-- [ ] **`javax:javaee-web-api:8.0.1` entfernen.** Die Abhängigkeit steht im Scope `compile` und landet deshalb als Ballast im WAR. Der Code nutzt nur `jakarta.servlet`.
-- [ ] **`org.glassfish:javax.json` entfernen.** Sie wird nur in [JsonLD.java](server/src/main/java/kmap/JsonLD.java) genutzt; dort auf Gson umstellen. Alle übrigen 35 Klassen nutzen bereits Gson.
-- [ ] **Apache `httpclient`/`httpcore` 4.x entfernen.** Sie werden nur von [IdleConnectionMonitor.java](server/src/main/java/kmap/IdleConnectionMonitor.java) genutzt, und diese Klasse wird nirgends verwendet. Die Klasse löschen. Falls künftig HTTP-Aufrufe nötig sind: `java.net.http.HttpClient` (im JDK enthalten).
-- [ ] **Toten Code entfernen:** `context.path` wird in [JsonServlet.java](server/src/main/java/kmap/JsonServlet.java#L22) gesetzt, aber nirgends gelesen.
+- [x] **`javax:javaee-web-api:8.0.1` entfernen.** Die Abhängigkeit steht im Scope `compile` und landet deshalb als Ballast im WAR. Der Code nutzt nur `jakarta.servlet`.
+- [x] **`org.glassfish:javax.json` entfernen.** Sie wird nur in [JsonLD.java](server/src/main/java/kmap/JsonLD.java) genutzt; dort auf Gson umgestellt. Alle übrigen 35 Klassen nutzen bereits Gson.
+- [x] **Apache `httpclient`/`httpcore` 4.x entfernen.** Sie werden nur von [IdleConnectionMonitor.java](server/src/main/java/kmap/IdleConnectionMonitor.java) genutzt, und diese Klasse wird nirgends verwendet. Die Klasse löschen. Falls künftig HTTP-Aufrufe nötig sind: `java.net.http.HttpClient` (im JDK enthalten).
+- [x] **Toten Code entfernen:** `context.path` wird in [JsonServlet.java](server/src/main/java/kmap/JsonServlet.java#L22) gesetzt, aber nirgends gelesen.
 - [ ] **Versionen aktualisieren:**
   ```bash
   cd server && mvn versions:display-dependency-updates versions:display-plugin-updates
@@ -49,41 +49,41 @@ Läuft noch auf Jetty 11 und kann separat deployt werden.
 
 ### 2.1 `pom.xml`
 
-- [ ] `<packaging>war</packaging>` → `jar`
-- [ ] `maven-war-plugin` und `jetty-maven-plugin` entfernen
-- [ ] Jetty-BOM importieren (aktuellste 12.x zum Umsetzungszeitpunkt):
+- [x] `<packaging>war</packaging>` → `jar`
+- [x] `maven-war-plugin` und `jetty-maven-plugin` entfernen
+- [x] Jetty-BOM importieren (umgesetzt mit `12.1.14`):
   ```xml
   <dependencyManagement>
     <dependencies>
       <dependency>
         <groupId>org.eclipse.jetty</groupId>
         <artifactId>jetty-bom</artifactId>
-        <version>12.x.y</version>
+        <version>12.1.14</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
       <dependency>
         <groupId>org.eclipse.jetty.ee10</groupId>
         <artifactId>jetty-ee10-bom</artifactId>
-        <version>12.x.y</version>
+        <version>12.1.14</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
     </dependencies>
   </dependencyManagement>
   ```
-- [ ] Abhängigkeiten: `org.eclipse.jetty.ee10:jetty-ee10-servlet` (bringt `jetty-server` mit). `jakarta.servlet-api` von `provided` auf `compile` setzen bzw. weglassen, weil es transitiv kommt.
-- [ ] **Packaging als dünnes JAR + `lib/`** statt Fat-JAR:
+- [x] Abhängigkeiten: `org.eclipse.jetty.ee10:jetty-ee10-servlet` (bringt `jetty-server` und `jakarta.servlet-api` 6.0.0 transitiv mit) sowie `org.eclipse.jetty:jetty-slf4j-impl` (`runtime`).
+- [x] **Packaging als dünnes JAR + `lib/`** statt Fat-JAR:
   - `maven-jar-plugin` mit `Main-Class: kmap.Main` und `Class-Path: lib/...` (`addClasspath`, `classpathPrefix=lib/`)
   - `maven-dependency-plugin` (`copy-dependencies` → `target/lib`)
 
   > Bewusst **kein** Shade/Fat-JAR: Batik und `webp-imageio` nutzen `META-INF/services` (ImageIO-SPI), und `webp-imageio` bringt native Bibliotheken im JAR mit. Beim Shaden geht das leicht kaputt. Außerdem cached Docker `lib/` als eigenen Layer, sodass Rebuilds nur das kleine App-JAR neu schreiben.
 
-- [ ] Für die Entwicklung: `exec-maven-plugin` (`mvn exec:java`) mit `-Dkmap.config=${project.basedir}/../config/config.json`, oder `kmap.Main` direkt aus der IDE starten.
+- [x] Für die Entwicklung: `exec-maven-plugin` (`mvn exec:java`) mit `-Dkmap.config=${project.basedir}/../config/config.json`, oder `kmap.Main` direkt aus der IDE starten.
 
 ### 2.2 Neue Klasse `kmap.Main`
 
-Ersetzt `web.xml` und `jetty-web.xml` 1:1. Skizze:
+Ersetzt `web.xml` und `jetty-web.xml` 1:1. Umgesetzt in [Main.java](server/src/main/java/kmap/Main.java):
 
 ```java
 package kmap;
@@ -163,45 +163,45 @@ public class Main {
 
 Es gibt nur zwei Stellen, die vom WAR-Dateisystem abhängen (`getRealPath`):
 
-- [ ] [JsonServlet.java](server/src/main/java/kmap/JsonServlet.java#L22): Zeile `context.path` entfernen (siehe Phase 1).
-- [ ] [IndexServlet.java](server/src/main/java/kmap/IndexServlet.java#L32): `index.html` wird nicht mehr über `getRealPath` geladen, sondern:
-  - wenn die Property `index` gesetzt ist: als Datei von diesem Pfad,
-  - sonst als Classpath-Ressource `/index.html` (`IndexServlet.class.getResourceAsStream`).
+- [x] [JsonServlet.java](server/src/main/java/kmap/JsonServlet.java#L21): Zeile `context.path` entfernt.
+- [x] [IndexServlet.java](server/src/main/java/kmap/IndexServlet.java#L47): `index.html` wird nicht mehr über `getRealPath` geladen, sondern:
+  - wenn die Property `index` auf eine existierende Datei zeigt: als Datei von diesem Pfad,
+  - sonst als Classpath-Ressource (Standard `/index.html` via `IndexServlet.class.getResourceAsStream`).
 
   Im Dockerfile wird `client/index.html` dann nach `server/src/main/resources/index.html` kopiert (statt nach `webapp/`).
-- [ ] [IndexServletPathTest.java](server/src/test/java/kmap/IndexServletPathTest.java) entsprechend anpassen.
-- [ ] Danach `src/main/webapp/` komplett löschen (`web.xml`, `jetty-web.xml`). Die lokalen, nicht versionierten Dateien `kmap.properties` und `serviceAccountKey.json` dort vorher prüfen und ggf. nach `config/` verschieben.
+- [x] [IndexServletPathTest.java](server/src/test/java/kmap/IndexServletPathTest.java) entsprechend angepasst.
+- [x] Danach `src/main/webapp/` komplett gelöscht (`web.xml`, `jetty-web.xml`); `index.html` nach `server/src/main/resources/index.html` sowie die lokalen Dateien `kmap.properties` und `serviceAccountKey.json` nach `config/` verschoben.
 
 ### 2.4 Docker
 
-- [ ] [deploy/server.docker](deploy/server.docker) neu:
+- [x] [deploy/server.docker](deploy/server.docker) neu:
   ```dockerfile
-  FROM maven:3.9-eclipse-temurin-21 AS builder
+  FROM maven:3.9-eclipse-temurin-25 AS builder
   WORKDIR /build/server
   COPY server/pom.xml .
-  RUN mvn -q dependency:go-offline            # Dependency-Layer cachen
+  RUN mvn -q dependency:go-offline
   COPY server/src ./src
   COPY client/index.html ./src/main/resources/index.html
   RUN mvn -q package -DskipTests
 
-  FROM eclipse-temurin:21-jre-alpine
-  RUN addgroup -S kmap && adduser -S kmap -G kmap
+  FROM eclipse-temurin:25-jre
+  RUN groupadd -r kmap && useradd -r -g kmap kmap
   WORKDIR /opt/kmap
   COPY --from=builder /build/server/target/lib ./lib
   COPY --from=builder /build/server/target/server.jar ./server.jar
   USER kmap
   EXPOSE 8080
-  ENTRYPOINT ["java", "-Djava.awt.headless=true", "-jar", "server.jar"]
+  ENTRYPOINT ["java", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-jar", "server.jar"]
   ```
-- [ ] In [deploy/docker-compose.yml](deploy/docker-compose.yml) `JAVA_OPTIONS` (eine Konvention des Jetty-Images) in **`JAVA_TOOL_OPTIONS`** umbenennen. Die JVM liest diese Variable selbst, es braucht kein Wrapper-Skript. Die Netzwerk-Aliase (`jetty`, `server`) bleiben, nginx muss nicht angepasst werden.
-- [ ] [deploy/README.md](deploy/README.md) anpassen: „Java WAR / Jetty 11“ → „Embedded Jetty 12“. Der Container-User heißt dann `kmap` statt `jetty`; mit `chmod 644` auf `config/` reicht das weiterhin.
+- [x] In [deploy/docker-compose.yml](deploy/docker-compose.yml) `JAVA_OPTIONS` (eine Konvention des Jetty-Images) in **`JAVA_TOOL_OPTIONS`** umbenannt. Die JVM liest diese Variable selbst, es braucht kein Wrapper-Skript. Die Netzwerk-Aliase (`jetty`, `server`) bleiben, nginx muss nicht angepasst werden.
+- [x] [deploy/README.md](deploy/README.md) angepasst: „Java WAR / Jetty 11“ → „Embedded Jetty 12“, `mvn jetty:run` → `mvn exec:java`, User `jetty` → `kmap`, `JAVA_OPTIONS` → `JAVA_TOOL_OPTIONS`.
 
-> ⚠️ **In Container testen:** `webp-imageio` (native Bibliothek) und Batik (Fonts) auf Alpine/musl. Beides läuft heute auf `jetty:11-jre21-alpine`, sollte also auch auf `temurin:21-jre-alpine` laufen. Das muss aber wirklich geprüft werden (SVG → WebP für die Meta-Header). Notfalls `eclipse-temurin:21-jre` (Debian-basiert) nehmen.
+> **Im Container geprüft:** Auf `eclipse-temurin:21-jre-alpine` scheitert `webp-imageio:0.2.2` mit `No native library found for os.name=Linux-Alpine` (fehlende musl-Unterstützung). Mit dem Debian-basierten **`eclipse-temurin:25-jre`** (plus `--enable-native-access=ALL-UNNAMED` gegen JEP-472-Warnungen beim Laden von `libwebp-imageio.so`) funktionieren sowohl `webp-imageio` + Batik (SVG mit `<text>` → WebP) als auch der HTTP-Start im Container problemlos.
 
 ### 2.5 Testen
 
-- [ ] Unit-Tests: `mvn test` (ConfigTest, IndexServletPathTest, SvgRasterizerTest, MongoIntegrationTest)
-- [ ] **Neu und jetzt einfach möglich:** ein Integrationstest, der `Main`-Logik auf einem freien Port startet und einige Endpunkte per `java.net.http.HttpClient` abfragt. Mit dem WAR ging das nur umständlich.
+- [ ] Unit-Tests: `mvn test` (ConfigTest, IndexServletPathTest, SvgRasterizerTest, AuthenticationTest grün; MongoIntegrationTest noch gegen laufende MongoDB prüfen)
+- [x] **Neu und jetzt einfach möglich:** [MainIntegrationTest.java](server/src/test/java/kmap/MainIntegrationTest.java) startet `Main` auf einem freien Port und prüft Fail-fast bei fehlender Config, `/server/index/...`, `/server/auth` (`HttpOnly`/`Secure` Cookie) und Multipart-Upload auf `/server/edit` per `java.net.http.HttpClient`.
 - [ ] Smoke-Test gegen das neue Image im Dev-Setup, im Vergleich zum alten Image:
   - `/server/index/browser/...` (SEO-HTML, Meta-Header, WebP-Bild)
   - `/server/data?...` (Laden einer Karte)
@@ -221,7 +221,7 @@ Es gibt nur zwei Stellen, die vom WAR-Dateisystem abhängen (`getRealPath`):
 
 ## Phase 3 – Optional / später
 
-- [ ] **Java 25 (LTS)**: `<release>25</release>`, Basis-Images `maven:3.9-eclipse-temurin-25` und `eclipse-temurin:25-jre-alpine`. Das ist wenig Aufwand, sobald alle Abhängigkeiten mitziehen.
+- [x] **Java 25 (LTS)**: `<release>25</release>`, Basis-Images `maven:3.9-eclipse-temurin-25` und `eclipse-temurin:25-jre`.
 - [ ] **Image-Tags mit Version** statt nur `latest` in [build_and_push.sh](deploy/build_and_push.sh), z.B. Git-Hash oder Datum. Das macht Rollbacks trivial.
 - [ ] **Healthcheck-Endpunkt** (`/server/health`) plus `healthcheck:` in der Compose-Datei.
 - [ ] **Logging**: `System.out.println` → `System.Logger` (JDK) oder SLF4J, damit sich die Log-Menge per Level steuern lässt.

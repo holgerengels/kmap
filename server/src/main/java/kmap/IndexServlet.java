@@ -1,19 +1,19 @@
 package kmap;
 
 import com.google.gson.*;
-import org.apache.commons.io.IOUtils;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.regex.Matcher;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -44,19 +44,31 @@ public class IndexServlet extends JsonServlet {
                 .connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
+        fallback = loadFallbackIndex(properties.getProperty("index"));
+    }
+
+    static String loadFallbackIndex(String indexPath) {
         try {
-            String indexPath = properties.getProperty("index", "/index.html");
-            String realPath = getServletContext().getRealPath(indexPath);
-            if (realPath != null) {
-                Path path = Paths.get(realPath);
+            if (indexPath != null && !indexPath.isBlank()) {
+                Path path = Paths.get(indexPath);
                 if (Files.isRegularFile(path)) {
-                    fallback = IOUtils.toString(new InputStreamReader(Files.newInputStream(path), StandardCharsets.UTF_8));
+                    return Files.readString(path, StandardCharsets.UTF_8);
+                }
+            }
+
+            String resource = (indexPath != null && !indexPath.isBlank())
+                    ? (indexPath.startsWith("/") ? indexPath : "/" + indexPath)
+                    : "/index.html";
+            try (InputStream in = IndexServlet.class.getResourceAsStream(resource)) {
+                if (in != null) {
+                    return new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 }
             }
         }
         catch (Exception e) {
             System.err.println("Note: Local fallback index.html not available: " + e.getMessage());
         }
+        return null;
     }
 
     private String getIndexHtml() {
@@ -127,22 +139,24 @@ public class IndexServlet extends JsonServlet {
                         String chapter = path[2];
                         String topic = path[3];
                         title = subject + " - " + chapter + " - " + topic;
-                        card = couch.loadTopic(subject, chapter, topic);
-                        String thumb = JSON.string(card, "thumb");
-                        if ("".equals(thumb))
-                            thumb = null;
-                        if (thumb != null) {
-                            String thumbUrl = "https://kmap.eu/" + encodePath("server", "data", subject, chapter, topic, JSON.string(card, "thumb")) + "?instance=root";
-                            if (thumb.toLowerCase().endsWith(".svg")) {
-                                thumbUrl += "&webp";
-                            }
-                            image = thumbUrl;
-                        }
-                        else {
-                            image = "https://kmap.eu/" + encodePath("snappy", subject, chapter, topic + ".png");
-                        }
                         url = SERVER + encodePath("app", "browser", subject, chapter, topic);
-                        embeddedTopic = card.toString();
+                        card = couch.loadTopic(subject, chapter, topic);
+                        if (card != null) {
+                            String thumb = JSON.string(card, "thumb");
+                            if (thumb != null && !JsonLD.isImageFile(thumb))
+                                thumb = null;
+                            if (thumb != null) {
+                                String thumbUrl = "https://kmap.eu/" + encodePath("server", "data", subject, chapter, topic, JSON.string(card, "thumb")) + "?instance=root";
+                                if (thumb.toLowerCase().endsWith(".svg") || thumb.toLowerCase().endsWith(".svgz")) {
+                                    thumbUrl += "&webp";
+                                }
+                                image = thumbUrl;
+                            }
+                            else {
+                                image = "https://kmap.eu/" + encodePath("snappy", subject, chapter, topic + ".png");
+                            }
+                            embeddedTopic = card.toString();
+                        }
                     }
                     else if (path.length == 3) {
                         String subject = path[1];
@@ -150,19 +164,31 @@ public class IndexServlet extends JsonServlet {
                         title = subject + " - " + chapter;
                         card = couch.loadTopic(subject, chapter, "_");
                         url = SERVER + encodePath("app", "browser", subject, chapter);
+                        if (card == null) {
+                            text = "<h1>" + escapeHtml(title) + "</h1><p>" + escapeHtml(description) + "</p>";
+                        }
                     }
                     else if (path.length == 2) {
                         String subject = path[1];
                         title = subject;
                         description = "Wissenslandkarten zum Fach " + subject;
                         url = SERVER + encodePath("app", "browser", subject, subject);
+                        text = "<h1>" + escapeHtml(title) + "</h1><p>" + escapeHtml(description) + "</p>";
                     }
                     if (card != null) {
                         String cardMeta = string(card, "meta");
                         String cardSummary = string(card, "summary");
                         String cardDescription = string(card, "description");
                         description = cardMeta != null ? cardMeta : cardSummary != null ? cardSummary : description;
-                        //text = cardDescription != null ? cardDescription : cardSummary;
+                        StringBuilder textBuilder = new StringBuilder();
+                        textBuilder.append("<h1>").append(escapeHtml(title)).append("</h1>");
+                        if (cardSummary != null && !cardSummary.isBlank()) {
+                            textBuilder.append("<p>").append(escapeHtml(cardSummary)).append("</p>");
+                        }
+                        if (cardDescription != null && !cardDescription.isBlank()) {
+                            textBuilder.append("<div>").append(cardDescription).append("</div>");
+                        }
+                        text = textBuilder.toString();
                         author = string(card, "author");
                         created = JSON.date(card, "created");
                         modified = JSON.date(card, "modified");
@@ -183,56 +209,118 @@ public class IndexServlet extends JsonServlet {
                         String chapter = path[2];
                         String topic = path[3];
                         title = "Aufgaben zum Thema " + subject + " - " + chapter + " - " + topic;
+                        url = SERVER + encodePath("app", "test", subject, chapter, topic);
                     }
                     else if (path.length == 3) {
                         String subject = path[1];
                         String chapter = path[2];
                         title = "Aufgaben zum Thema " + subject + " - " + chapter;
+                        url = SERVER + encodePath("app", "test", subject, chapter);
                     }
                     else if (path.length == 2) {
                         String subject = path[1];
                         title = "Aufgaben zum Fach " + subject;
+                        url = SERVER + encodePath("app", "test", subject);
                     }
                     else {
                         title = "Aufgaben auf KMap";
+                        url = SERVER + encodePath("app", "test");
                     }
                     description = "Ermittle Deinen Wissensstand mit Hilfe von interaktiven Aufgaben!";
+                    text = "<h1>" + escapeHtml(title) + "</h1><p>" + escapeHtml(description) + "</p>";
+                }
+                else if ("exercise".equals(page)) {
+                    if (path.length >= 5) {
+                        String subject = path[1];
+                        String chapter = path[2];
+                        String topic = path[3];
+                        String key = path[4];
+                        title = "Aufgabe " + key + " zum Thema " + subject + " - " + chapter + " - " + topic;
+                        url = SERVER + encodePath("app", "exercise", subject, chapter, topic, key);
+                        description = "Interaktive Aufgabe " + key + " zum Thema " + subject + " - " + chapter + " - " + topic + " auf KMap.";
+                    }
+                    else if (path.length == 4) {
+                        String subject = path[1];
+                        String chapter = path[2];
+                        String topic = path[3];
+                        title = "Aufgaben zum Thema " + subject + " - " + chapter + " - " + topic;
+                        url = SERVER + encodePath("app", "exercise", subject, chapter, topic);
+                        description = "Interaktive Aufgaben zum Thema " + subject + " - " + chapter + " - " + topic + " auf KMap.";
+                    }
+                    else if (path.length == 3) {
+                        String subject = path[1];
+                        String chapter = path[2];
+                        title = "Aufgaben zum Thema " + subject + " - " + chapter;
+                        url = SERVER + encodePath("app", "exercise", subject, chapter);
+                        description = "Interaktive Aufgaben zum Thema " + subject + " - " + chapter + " auf KMap.";
+                    }
+                    else if (path.length == 2) {
+                        String subject = path[1];
+                        title = "Aufgaben zum Fach " + subject;
+                        url = SERVER + encodePath("app", "exercise", subject);
+                        description = "Interaktive Aufgaben zum Fach " + subject + " auf KMap.";
+                    }
+                    else {
+                        title = "Aufgaben auf KMap";
+                        url = SERVER + encodePath("app", "exercise");
+                        description = "Ermittle Deinen Wissensstand mit Hilfe von interaktiven Aufgaben!";
+                    }
+                    text = "<h1>" + escapeHtml(title) + "</h1><p>" + escapeHtml(description) + "</p>";
                 }
                 else if ("blog".equals(page)) {
                     if (path.length == 2) {
                         String topic = path[1];
+                        url = SERVER + encodePath("app", "blog", topic);
                         JsonObject card = couch.loadTopic("Blog", "Blog", topic);
-                        String cardMeta = string(card, "meta");
-                        String cardSummary = string(card, "summary");
-                        String cardDescription = string(card, "description");
-                        description = cardMeta != null ? cardMeta : cardSummary != null ? cardSummary : description;
-                        author = string(card, "author");
-                        created = JSON.date(card, "created");
-                        modified = JSON.date(card, "modified");
-                        section = title;
-                        keywords = string(card, "keywords");
-                        String thumb = JSON.string(card, "thumb");
-                        if ("".equals(thumb))
-                            thumb = null;
-                        if (thumb != null) {
-                            String thumbUrl = "https://kmap.eu/" + encodePath("server", "data", "Blog", "Blog", topic, JSON.string(card, "thumb")) + "?instance=root";
-                            if (thumb.toLowerCase().endsWith(".svg")) {
-                                thumbUrl += "&webp";
+                        if (card != null) {
+                            String cardMeta = string(card, "meta");
+                            String cardSummary = string(card, "summary");
+                            String cardDescription = string(card, "description");
+                            description = cardMeta != null ? cardMeta : cardSummary != null ? cardSummary : description;
+                            author = string(card, "author");
+                            created = JSON.date(card, "created");
+                            modified = JSON.date(card, "modified");
+                            section = title;
+                            keywords = string(card, "keywords");
+                            String thumb = JSON.string(card, "thumb");
+                            if (thumb != null && !JsonLD.isImageFile(thumb))
+                                thumb = null;
+                            if (thumb != null) {
+                                String thumbUrl = "https://kmap.eu/" + encodePath("server", "data", "Blog", "Blog", topic, JSON.string(card, "thumb")) + "?instance=root";
+                                if (thumb.toLowerCase().endsWith(".svg")) {
+                                    thumbUrl += "&webp";
+                                }
+                                image = thumbUrl;
                             }
-                            image = thumbUrl;
+                            try {
+                                //jsonld = new JsonLD().postLD(card);
+                            }
+                            catch (Exception e) {
+                                e.printStackTrace();
+                            }
+                            text = "<h1>" + escapeHtml(title) + "</h1>" + (cardDescription != null ? "<div>" + cardDescription + "</div>" : "<p>" + escapeHtml(description) + "</p>");
                         }
-                        try {
-                            //jsonld = new JsonLD().postLD(card);
-                        }
-                        catch (Exception e) {
-                            e.printStackTrace();
+                        else {
+                            title = "KMap News Blog";
+                            description = "Was gibt es neues bei KMap";
+                            text = "<h1>" + escapeHtml(title) + "</h1><p>" + escapeHtml(description) + "</p>";
                         }
 
                     }
                     else {
                         title = "KMap News Blog";
                         description = "Was gibt es neues bei KMap";
+                        url = SERVER + encodePath("app", "blog");
                     }
+                }
+                if (url == null && page != null) {
+                    String[] full = new String[path.length + 1];
+                    full[0] = "app";
+                    System.arraycopy(path, 0, full, 1, path.length);
+                    url = SERVER + encodePath(full);
+                }
+                else if (url == null) {
+                    url = SERVER + "app/";
                 }
             }
             System.out.println("title = " + title);
@@ -242,6 +330,7 @@ public class IndexServlet extends JsonServlet {
         catch (Exception e) {
             e.printStackTrace();
             sendError(req, resp, e);
+            return;
         }
         finally {
             Server.CLIENT.remove();
@@ -253,7 +342,7 @@ public class IndexServlet extends JsonServlet {
             resp.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Frontend index.html unavailable");
             return;
         }
-        string = string.replace("<title>KMap</title>", "<title>" + title + "</title>");
+        string = string.replaceFirst("<title>[^<]*</title>", "<title>" + Matcher.quoteReplacement(title) + "</title>");
         StringBuilder builder = new StringBuilder();
         builder.append("<meta name=\"description\" content=\"").append(description).append("\">");
         if (author != null)
@@ -262,7 +351,10 @@ public class IndexServlet extends JsonServlet {
             builder.append("<meta name=\"keywords\" content=\"").append(keywords).append("\">");
 
         builder.append(kcard ? "<meta name=\"og:type\" content=\"article\">" : "<meta name=\"og:type\" content=\"website\">");
-        builder.append("<meta property=\"og:url\" content=\"").append(url).append("\">");
+        if (url != null) {
+            builder.append("<link rel=\"canonical\" href=\"").append(url).append("\">");
+            builder.append("<meta property=\"og:url\" content=\"").append(url).append("\">");
+        }
         builder.append("<meta property=\"og:title\" content=\"").append(title).append("\">");
         builder.append("<meta property=\"og:description\" content=\"").append(description).append("\">");
         builder.append("<meta property=\"og:image\" content=\"").append(image).append("\">");
@@ -286,13 +378,20 @@ public class IndexServlet extends JsonServlet {
                 ? "<script id=\"ld\" type=\"application/ld+json\">" + jsonld + "</script><meta name=\"ld+generation\" content=\"server\">"
                 : "");
 
-        // if (text == null) text = "";
-        // string = string.replace("<ogtext></ogtext>", text);
+        if (text != null && !text.isEmpty()) {
+            string = string.replace("<ogtext></ogtext>", text);
+            string = string.replace("<ogtext/>", text);
+        }
 
         newSessionHeader(req, resp);
         corsHeaders(req, resp);
         resp.setContentType("text/html");
         resp.setCharacterEncoding("utf-8");
         resp.getWriter().print(string);
+    }
+
+    static String escapeHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }
 }
