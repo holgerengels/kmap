@@ -3,11 +3,11 @@ FROM maven:3.9-eclipse-temurin-25 AS builder
 WORKDIR /build/server
 
 COPY server/pom.xml .
-RUN mvn -q dependency:go-offline
+RUN mvn -B -ntp dependency:resolve
 
 COPY server/src ./src
 COPY client/index.html ./src/main/resources/index.html
-RUN mvn -q package -DskipTests
+RUN mvn -B -ntp package -DskipTests
 
 # ── Stage 2: Embedded Jetty 12 Runtime ──────────────────────────────
 FROM eclipse-temurin:25-jre
