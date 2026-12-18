@@ -70,7 +70,7 @@ jobs:
       # daher ermitteln wir den frisch gemergten master-Commit hier für den nachfolgenden Publish-Job.
       - name: Checkout aktualisiertes master
         if: steps.merge.outputs.merged == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: master
 
@@ -96,7 +96,7 @@ jobs:
             dockerfile: deploy/snappy.docker
     steps:
       - name: Checkout aktualisiertes master
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: master
 
