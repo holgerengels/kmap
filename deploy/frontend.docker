@@ -3,7 +3,7 @@ FROM node:22-alpine AS builder
 WORKDIR /app
 
 COPY client/package*.json ./
-RUN npm ci || npm install
+RUN npm ci
 
 COPY client/ ./
 RUN npm run build && \
@@ -19,6 +19,8 @@ RUN apk add --no-cache openssl && \
 
 # ── Stage 2: Nginx Webserver ────────────────────────────────────────
 FROM nginx:alpine
+
+RUN apk upgrade --no-cache
 
 # Copy built frontend assets (single copy, symlink root index)
 COPY --from=builder /app/dist /usr/share/nginx/html/app

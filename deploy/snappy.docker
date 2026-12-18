@@ -1,7 +1,8 @@
 FROM node:22-alpine
 
-# Install Chromium and required fonts for headless rendering on Alpine
-RUN apk add --no-cache \
+# Install Chromium, tini and required fonts for headless rendering on Alpine
+RUN apk upgrade --no-cache && apk add --no-cache \
+    tini \
     chromium \
     nss \
     freetype \
@@ -23,4 +24,5 @@ COPY snappy/ ./
 RUN mkdir -p /opt/snappy/snaps
 
 EXPOSE 8090
+ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "src/snap.js"]

@@ -6,6 +6,7 @@ on:
   pull_request:
     branches: [master]
   schedule:
+    # Wöchentlicher Rebuild für frische Basis-Image- & OS-/Chromium-Sicherheitspatches
     - cron: '0 4 * * 1'
   workflow_dispatch:
 
@@ -122,6 +123,9 @@ jobs:
           file: ${{ matrix.dockerfile }}
           pull: true
           push: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
             ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:latest
             ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:sha-${{ github.sha }}

@@ -52,7 +52,7 @@ jobs:
             exit 0
           fi
 
-          if printf '%s\n' "${COMMIT_MSGS}" | grep -qE 'update-type:[[:space:]]*version-update:semver-major'; then
+          if printf '%s\n' "${COMMIT_MSGS}" | grep -qE 'update-type:[[:space:]]*(version|security)-update:semver-major'; then
             echo "PR #${PR_NUMBER} enthält ein Major-Update – bleibt zur manuellen Prüfung offen."
             echo "merged=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -121,6 +121,8 @@ jobs:
           file: ${{ matrix.dockerfile }}
           pull: true
           push: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
           tags: |
             ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:latest
             ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:sha-${{ needs.merge.outputs.master_sha }}
