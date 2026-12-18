@@ -19,15 +19,27 @@ public class JsonLD {
         String chapter = JSON.string(card, "chapter");
         String topic = JSON.string(card, "topic");
         String title = topic != null ? chapter + " - " + topic : chapter;
-        String description = isMissingOrNull(card, "meta") ? string(card, "summary") : string(card, "meta");
-        if (description == null) description = "KMap kartographiert Wissen mit Zusammenhang";
+        String cardMeta = string(card, "meta");
+        String cardSummary = string(card, "summary");
+        String description = (cardMeta != null && !cardMeta.isBlank()) ? cardMeta
+                : (cardSummary != null && !cardSummary.isBlank()) ? cardSummary
+                : "KMap kartographiert Wissen mit Zusammenhang";
         String thumb = JSON.string(card, "thumb");
         boolean isImageThumb = isImageFile(thumb);
-        String image = isImageThumb
-                ? SERVER + encodePath("server", "data", subject, chapter, topic, thumb) + "?instance=root"
-                : (subject != null && chapter != null && topic != null && !"_".equals(topic))
-                    ? SERVER + encodePath("snappy", subject, chapter, topic) + ".png"
-                : "https://kmap.eu/app/icons/KMap-Logo-cropped.png";
+        String image;
+        if (isImageThumb) {
+            image = SERVER + encodePath("server", "data", subject, chapter, topic, thumb) + "?instance=root";
+            String lowerThumb = thumb.toLowerCase();
+            if (lowerThumb.endsWith(".svg") || lowerThumb.endsWith(".svgz")) {
+                image += "&webp";
+            }
+        }
+        else if (subject != null && chapter != null && topic != null && !"_".equals(topic)) {
+            image = SERVER + encodePath("snappy", subject, chapter, topic) + ".png";
+        }
+        else {
+            image = "https://kmap.eu/app/icons/KMap-Logo-cropped.png";
+        }
         String keywords = JSON.string(card, "keywords", "");
         if (!keywords.isEmpty()) keywords += ", ";
         keywords += subject + ", " + chapter + ", " + topic;
@@ -141,7 +153,7 @@ public class JsonLD {
     }
 
     public static void main(String[] args) throws IOException {
-        Couch couch = new Couch(readProperties(args[0]));
+        Storage couch = new Storage(readProperties(args[0]));
         Server.CLIENT.set("root");
         JsonObject card = couch.loadTopic("Mathematik", "Differentialrechnung", "Momentane Änderungsrate");
         String jsonld = new JsonLD().articleLD(card);

@@ -16,12 +16,12 @@ import static kmap.JSON.string;
 
 public class ContentManager extends Server
 {
-    Couch couch;
+    Storage couch;
     Tests tests;
 
     public ContentManager(Properties properties) {
         super(properties);
-        couch = new Couch(properties);
+        couch = new Storage(properties);
         tests = new Tests(couch);
     }
 

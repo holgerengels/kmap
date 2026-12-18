@@ -89,6 +89,17 @@ public class MainIntegrationTest {
 
             HttpClient client = HttpClient.newHttpClient();
 
+            // 0. Healthcheck endpoint and Main.checkHealth CLI probe
+            HttpResponse<String> healthResponse = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/health"))
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, healthResponse.statusCode());
+            assertEquals("{\"status\":\"ok\"}", healthResponse.body());
+            assertTrue(Main.checkHealth(port));
+
             // 1. IndexServlet SEO fallback + disabled Server header
             HttpResponse<String> indexResponse = client.send(
                     HttpRequest.newBuilder()

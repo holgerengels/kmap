@@ -23,9 +23,17 @@ public class Authentication {
         this.properties = properties;
     }
 
-    private Map<String, Account> getCSV() {
-        if (!csvs.containsKey(Server.CLIENT.get())) {
-            Path path = Paths.get(properties.getProperty("auth.csv") + Server.CLIENT.get() + "-users.csv");
+    private synchronized Map<String, Account> getCSV() {
+        String client = Server.CLIENT.get();
+        if (client == null || !client.matches("[a-zA-Z0-9._-]+") || client.contains("..")) {
+            return null;
+        }
+        if (!csvs.containsKey(client)) {
+            Path baseDir = Paths.get(properties.getProperty("auth.csv", ".")).toAbsolutePath().normalize();
+            Path path = baseDir.resolve(client + "-users.csv").normalize();
+            if (!path.startsWith(baseDir)) {
+                return null;
+            }
             if (Files.exists(path)) {
                 System.out.println("instance csv: " + path + " - added");
                 try (CSVReader reader = new CSVReader(Files.newBufferedReader(path))) {
@@ -35,17 +43,17 @@ public class Authentication {
                             csv.put(line[0].trim(), new Account(line));
                         }
                     });
-                    csvs.put(Server.CLIENT.get(), csv);
+                    csvs.put(client, csv);
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
             }
             else {
-                csvs.put(Server.CLIENT.get(), null);
+                csvs.put(client, null);
                 System.out.println("instance csv: " + path + " - does not exist");
             }
         }
-        return csvs.get(Server.CLIENT.get());
+        return csvs.get(client);
     }
 
     private String getProperty(String key) {
@@ -125,7 +133,7 @@ public class Authentication {
             return roles;
         }
 
-        // 1. Primary Auth (CouchDB, LDAP, or NoConnection — depending on auth.type)
+        // 1. Primary Auth (MongoDB, LDAP, or NoConnection — depending on auth.type)
         AuthConnection connection = AuthConnection.get(properties);
         Set<String> roles = connection.doauthenticate(user, password);
 
@@ -152,8 +160,7 @@ public class Authentication {
     void checkRole(HttpServletRequest request, String role) throws AuthException {
         HttpSession session = request.getSession();
         Object user = session.getAttribute("user");
-        Set<String> roles = (Set<String>)session.getAttribute("roles");
-        if (user == null || !roles.contains(role))
+        if (user == null || !(session.getAttribute("roles") instanceof Set<?> roles) || !roles.contains(role))
             throw new AuthException("teacher");
     }
 

@@ -17,12 +17,12 @@ import java.util.*;
 import static kmap.JSON.*;
 
 public class AIConnectorServlet extends JsonServlet {
-    private Couch couch;
+    private Storage couch;
 
     @Override
     public void init() throws ServletException {
         super.init();
-        couch = new Couch(properties);
+        couch = new Storage(properties);
     }
 
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {

@@ -17,10 +17,10 @@ import java.util.*;
 import static kmap.JSON.*;
 
 public class Feedback {
-    private final Couch couch;
+    private final Storage couch;
     private final MongoConnection connection;
 
-    public Feedback(Couch couch) {
+    public Feedback(Storage couch) {
         this.couch = couch;
         this.connection = couch.getConnection();
     }
@@ -33,7 +33,7 @@ public class Feedback {
         return connection.getInstance();
     }
 
-    public synchronized void submit(String userid, String json) {
+    public void submit(String userid, String json) {
         JsonObject object = MongoConnection.getGson().fromJson(json, JsonObject.class);
         if (checks(object)) {
             object.addProperty("userid", userid);
@@ -56,7 +56,7 @@ public class Feedback {
                 && !isMissingOrNull(object, "text");
     }
 
-    public synchronized void bug(String json) {
+    public void bug(String json) {
         JsonObject object = MongoConnection.getGson().fromJson(json, JsonObject.class);
         if (errorChecks(object)) {
             object.addProperty("type", "bug");
@@ -77,7 +77,7 @@ public class Feedback {
                 && !isMissingOrNull(object, "text");
     }
 
-    public synchronized void resolve(String json) {
+    public void resolve(String json) {
         JsonObject object = MongoConnection.getGson().fromJson(json, JsonObject.class);
         String id = string(object, "_id");
         if (id != null) {
@@ -85,7 +85,7 @@ public class Feedback {
         }
     }
 
-    public synchronized List<JsonObject> purge(String date, Set<String> types) {
+    public List<JsonObject> purge(String date, Set<String> types) {
         try {
             long time = new SimpleDateFormat("yyyy-MM-dd").parse(date).getTime();
             Bson filter = Filters.and(
@@ -115,7 +115,7 @@ public class Feedback {
 
     public static void main(String[] args) throws IOException {
         Server.CLIENT.set("vu");
-        Feedback feedback = new Feedback(new Couch(readProperties(args[0])));
+        Feedback feedback = new Feedback(new Storage(readProperties(args[0])));
         feedback.purge("2022-01-30", Set.of("bug"));
     }
 

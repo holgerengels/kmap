@@ -1,6 +1,7 @@
 package kmap;
 
 import java.util.*;
+import java.util.stream.Collectors;
 
 public class MultiMap<K, V>
 {
@@ -46,6 +47,6 @@ public class MultiMap<K, V>
     }
 
     public Set<V> values() {
-        return (Set<V>) multimap.values().stream().flatMap(Set::stream);
+        return multimap.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
     }
 }

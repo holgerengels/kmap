@@ -23,10 +23,10 @@ import java.util.stream.StreamSupport;
 import static kmap.JSON.*;
 
 public class Tests {
-    private final Couch couch;
+    private final Storage couch;
     private final MongoConnection connection;
 
-    public Tests(Couch couch) {
+    public Tests(Storage couch) {
         this.couch = couch;
         this.connection = couch.getConnection();
     }
@@ -43,7 +43,7 @@ public class Tests {
         return connection.getInstance();
     }
 
-    public synchronized JsonArray loadSets() {
+    public JsonArray loadSets() {
         List<Bson> pipeline = Arrays.asList(
             Aggregates.match(Filters.and(
                 Filters.eq("instance", instance()),
@@ -111,7 +111,7 @@ public class Tests {
         return array;
     }
 
-    public synchronized JsonArray loadTestsBySet(String subject, String set) {
+    public JsonArray loadTestsBySet(String subject, String set) {
         List<JsonObject> objects = loadSetAsList(subject, set);
         JsonArray array = new JsonArray();
         for (JsonObject object : objects) {
@@ -568,7 +568,7 @@ public class Tests {
 
     public static void main(String[] args) throws IOException {
         Server.CLIENT.set("lala");
-        Tests tests = new Tests(new Couch(readProperties(args[0])));
+        Tests tests = new Tests(new Storage(readProperties(args[0])));
         JsonArray array = tests.loadRandomTests("Mathematik");
         System.out.println("array = " + array.size());
     }

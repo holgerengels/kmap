@@ -2,6 +2,10 @@
 
 User-agent: *
 Disallow: /server/
+Allow: /server/data
+Allow: /server/tests
+Allow: /server/state
+Allow: /server/content
 Allow: /server/sitemap/
 Allow: /server/feed/
 Allow: /server/mundo/

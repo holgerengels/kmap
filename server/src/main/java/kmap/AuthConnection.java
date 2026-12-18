@@ -26,8 +26,8 @@ public abstract class AuthConnection {
                     || "mongo".equals(properties.get("auth.type"))
                     || "mongodb".equals(properties.get("auth.type"))
                     || properties.get("auth.type") == null) {
-                System.out.println("New CouchDBAuthConnection");
-                connection = new CouchDBAuthConnection(properties);
+                System.out.println("New MongoAuthConnection");
+                connection = new MongoAuthConnection(properties);
             }
             else
                 connection = new NoConnection();

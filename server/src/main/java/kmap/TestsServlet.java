@@ -38,7 +38,7 @@ public class TestsServlet
     @Override
     public void init() throws ServletException {
         super.init();
-        tests = new Tests(new Couch(properties));
+        tests = new Tests(new Storage(properties));
     }
 
     @Override
@@ -192,14 +192,6 @@ public class TestsServlet
         finally {
             Server.CLIENT.remove();
         }
-    }
-
-    private String getFileName(Part part) {
-        for (String content : part.getHeader("content-disposition").split(";")) {
-            if (content.trim().startsWith("filename"))
-                return content.substring(content.indexOf("=") + 2, content.length() - 1);
-        }
-        return "noname";
     }
 
     private void sendAttachment(HttpServletResponse resp, AttachmentInputStream attachment) {

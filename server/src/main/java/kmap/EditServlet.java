@@ -32,14 +32,14 @@ import java.util.Map;
 public class EditServlet
     extends JsonServlet
 {
-    private Couch couch;
+    private Storage couch;
 
     Map<String, Upload> uploads = Collections.synchronizedMap(new HashMap<>());
 
     @Override
     public void init() throws ServletException {
         super.init();
-        couch = new Couch(properties);
+        couch = new Storage(properties);
     }
 
     @Override
@@ -131,14 +131,6 @@ public class EditServlet
         finally {
             Server.CLIENT.remove();
         }
-    }
-
-    private String getFileName(Part part) {
-        for (String content : part.getHeader("content-disposition").split(";")) {
-            if (content.trim().startsWith("filename"))
-                return content.substring(content.indexOf("=") + 2, content.length() - 1);
-        }
-        return "noname";
     }
 
     /*

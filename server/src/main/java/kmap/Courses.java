@@ -111,8 +111,8 @@ public class Courses {
         }
     }
 
-    public synchronized JsonObject courseStates(String user, String course, String subject) {
-        Map<String, Couch.WeightedSum> map = new HashMap<>();
+    public JsonObject courseStates(String user, String course, String subject) {
+        Map<String, Storage.WeightedSum> map = new HashMap<>();
         JsonObject object = course(user, course);
         JsonArray array = object.getAsJsonArray("students");
         for (JsonElement element : array) {
@@ -121,15 +121,15 @@ public class Courses {
             studentStates.remove("_rev");
             studentStates.remove("instance");
             studentStates.remove("couch_id");
-            studentStates.entrySet().forEach(entry -> map.merge(entry.getKey(), new Couch.WeightedSum(entry.getValue().getAsInt()), Couch.WeightedSum::add));
+            studentStates.entrySet().forEach(entry -> map.merge(entry.getKey(), new Storage.WeightedSum(entry.getValue().getAsInt()), Storage.WeightedSum::add));
         }
 
         JsonObject courseStates = new JsonObject();
         courseStates.addProperty("@", array.size());
 
-        for (Map.Entry<String, Couch.WeightedSum> entry : map.entrySet()) {
+        for (Map.Entry<String, Storage.WeightedSum> entry : map.entrySet()) {
             String topic = entry.getKey();
-            Couch.WeightedSum weightedSum = entry.getValue();
+            Storage.WeightedSum weightedSum = entry.getValue();
             courseStates.addProperty(topic, Math.round(weightedSum.average()));
             courseStates.addProperty(topic + "*", weightedSum.getCount());
         }
@@ -139,7 +139,7 @@ public class Courses {
     }
 
     public static void main(String[] args) throws IOException {
-        Courses courses = new Courses(new States(new Couch(readProperties(args[0]))));
+        Courses courses = new Courses(new States(new Storage(readProperties(args[0]))));
         Server.CLIENT.set("vu");
 
         JsonArray jsonElements = courses.timelines("lala");

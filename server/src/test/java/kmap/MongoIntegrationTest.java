@@ -18,12 +18,12 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class MongoIntegrationTest {
-    private static Couch couch;
+    private static Storage couch;
     private static Tests tests;
     private static States states;
     private static Courses courses;
     private static Feedback feedback;
-    private static CouchDBAuthConnection auth;
+    private static MongoAuthConnection auth;
     private static Instances instances;
     private static ContentManager contentManager;
 
@@ -38,12 +38,12 @@ public class MongoIntegrationTest {
 
         Server.CLIENT.set("root");
 
-        couch = new Couch(props);
+        couch = new Storage(props);
         tests = new Tests(couch);
         states = new States(couch);
         courses = new Courses(states);
         feedback = new Feedback(couch);
-        auth = new CouchDBAuthConnection(props);
+        auth = new MongoAuthConnection(props);
         instances = Instances.get(props);
         contentManager = new ContentManager(props);
     }

@@ -1,8 +1,12 @@
-var config = require('./config');
+const config = require('./config');
 
-const puppeteer = require('puppeteer');
+let puppeteer;
+try {
+    puppeteer = require('puppeteer-core');
+} catch {
+    puppeteer = require('puppeteer');
+}
 const http = require("http");
-const url = require("url");
 const fs = require("fs").promises;
 const schedule = require('node-schedule');
 const { MongoClient } = require('mongodb');
@@ -30,19 +34,19 @@ async function getDb() {
 const job = schedule.scheduleJob('22 12,21 * * *', async function() {
     console.log("Snappy background job");
 
+    const width = 800;
+    const height = 450;
     const arr = await latest();
     let count = 0;
     for (const entry of arr) {
-        let path = entry[0];
+        const path = entry[0];
+        const lastModified = entry[1];
+        const directory = config.path + width + "x" + height + "/" + path;
+        const file = directory + "/" + lastModified + ".png";
 
-        const parts = path.split("/").map(p => decodeURIComponent(p));
-
-        const lastModified = await modified(parts);
-        if (lastModified !== entry[1]) {
-            const directory = config.path + path;
-            const file = directory + "/" + lastModified + ".png";
+        if (!(await exists(file))) {
             console.log("Snappy precache " + path);
-            await generate(directory, path, file);
+            await generate(directory, path, file, width, height);
 
             count++;
             if (count >= 10)
@@ -72,6 +76,14 @@ function determineHeight(url) {
         try {
             let url = new URL(req.url, "https://kmap.eu");
             let path = url.pathname;
+
+            if (path === "/health" || path === "/snappy/health") {
+                res.statusCode = 200;
+                res.setHeader("Content-Type", "application/json");
+                res.end('{"status":"ok"}');
+                return;
+            }
+
             let width = determineWidth(url);
             let height = determineHeight(url);
 
@@ -113,7 +125,7 @@ function determineHeight(url) {
 
 })();
 
-const cleanupServer = async function(type) {
+const cleanupServer = async function() {
     console.log('Snappy is going down ..');
     if (server) await server.close();
     if (browser) await browser.close();
@@ -169,11 +181,15 @@ async function generate(directory, path, file, width, height) {
     await fs.mkdir(directory, {recursive: true});
     const url = "https://kmap.eu/app/browser/" + path;
     const page = await browser.newPage();
-    await page.setViewport({width: width + 16, height: height + 48 + 16});
-    await windowSet(page, 'compactCards', true);
-    await page.goto(url, {waitUntil: 'networkidle0'});
-    await page.waitForTimeout(1000);
-    await page.screenshot({path: file, clip: {x: 8, y: 48 + 8, width: width, height: height}});
+    try {
+        await page.setViewport({width: width + 16, height: height + 48 + 16});
+        await windowSet(page, 'compactCards', true);
+        await page.goto(url, {waitUntil: 'networkidle0'});
+        await new Promise(r => setTimeout(r, 1000));
+        await page.screenshot({path: file, clip: {x: 8, y: 48 + 8, width: width, height: height}});
+    } finally {
+        await page.close();
+    }
 }
 
 async function sendFile(res, location, fileName) {
@@ -184,5 +200,5 @@ async function sendFile(res, location, fileName) {
     res.end(content);
 }
 
-const signals = ["SIGINT"];
+const signals = ["SIGINT", "SIGTERM"];
 signals.forEach((signal) => process.on(signal, cleanupServer.bind(this, signal)));

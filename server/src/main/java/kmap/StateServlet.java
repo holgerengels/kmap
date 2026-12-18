@@ -22,7 +22,7 @@ public class StateServlet
     @Override
     public void init() throws ServletException {
         super.init();
-        states = new States(new Couch(properties));
+        states = new States(new Storage(properties));
         courses = new Courses(states);
     }
 

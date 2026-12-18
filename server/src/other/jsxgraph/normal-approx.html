@@ -47,7 +47,7 @@
     const nn = () => 2**(ns.Value()+4);
 
     const normal = x => 1/Math.sqrt(2 * Math.PI * σ**2) * Math.exp(-1/2 * ((x-μ)/σ)**2);
-    var f = board.create('functiongraph', [normal], {strokeWidth: 2});
+    var f = board.create('functiongraph', [normal], {strokeWidth: 2, RDPsmoothing: false});
 
     function dataX() {
         const arr = [];

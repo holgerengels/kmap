@@ -32,7 +32,7 @@ public class FeedbackServlet
     @Override
     public void init() throws ServletException {
         super.init();
-        feedback = new Feedback(new Couch(properties));
+        feedback = new Feedback(new Storage(properties));
     }
 
     @Override

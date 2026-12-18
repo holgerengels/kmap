@@ -19,4 +19,4 @@ COPY --from=builder /build/server/target/server.jar ./server.jar
 
 USER kmap
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:-UseBASE64Intrinsics", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-jar", "server.jar"]
+ENTRYPOINT ["java", "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true", "-jar", "server.jar"]

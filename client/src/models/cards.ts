@@ -86,7 +86,12 @@ export default createModel({
         navigator.serviceWorker.addEventListener('message', dispatch.cards.cacheUpdate);
         let element = document.getElementById("embedded-topic");
         if (element) {
-          dispatch.cards.embedded(JSON.parse(element.innerText));
+          const raw = (element.textContent || element.innerText || "").trim()
+            .replace(/^<!--\/\/--><!\[CDATA\[\/\/><!--/, "")
+            .replace(/\/\/--><!\]\]>$/, "");
+          if (raw) {
+            dispatch.cards.embedded(JSON.parse(raw));
+          }
           element.remove();
         }
       },

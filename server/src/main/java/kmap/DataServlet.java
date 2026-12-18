@@ -23,12 +23,12 @@ import java.util.Arrays;
 public class DataServlet
     extends JsonServlet
 {
-    private Couch couch;
+    private Storage couch;
 
     @Override
     public void init() throws ServletException {
         super.init();
-        couch = new Couch(properties);
+        couch = new Storage(properties);
     }
 
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) {
@@ -182,15 +182,20 @@ public class DataServlet
 
         boolean found = couch.loadAttachment(attachment -> {
             try {
+                java.nio.file.Path cacheBase = cacheDir.toPath().toAbsolutePath().normalize();
                 String digestPart = attachment.digest != null ? attachment.digest.replaceAll("[^a-zA-Z0-9]", "") : "nodigest";
-                String safeName = String.join("_", dirs) + "." + digestPart + "." + (int) width + ".webp";
-                File cachedFile = new File(cacheDir, safeName);
+                String safePrefix = String.join("_", dirs).replaceAll("[^a-zA-Z0-9._-]", "_").replace("..", "_");
+                String safeName = safePrefix + "." + digestPart + "." + (int) width + ".webp";
+                java.nio.file.Path cachedPath = cacheBase.resolve(safeName).normalize();
+                if (!cachedPath.startsWith(cacheBase)) {
+                    throw new SecurityException("Invalid cache file path");
+                }
+                File cachedFile = cachedPath.toFile();
 
                 if (cachedFile.exists()) {
                     resp.setContentType("image/webp");
                     resp.setContentLength((int) cachedFile.length());
                     resp.setHeader("Cache-Control", "public, max-age=86400");
-                    resp.setHeader("X-Robots-Tag", "noindex");
                     try (InputStream fis = new BufferedInputStream(new FileInputStream(cachedFile))) {
                         IOUtils.copy(fis, resp.getOutputStream());
                     }
@@ -230,7 +235,9 @@ public class DataServlet
         resp.setContentType(type);
         resp.setContentLength(data.length);
         resp.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-        resp.setHeader("X-Robots-Tag", "noindex");
+        if (type == null || !type.startsWith("image/")) {
+            resp.setHeader("X-Robots-Tag", "noindex");
+        }
         resp.getOutputStream().write(data);
         resp.getOutputStream().flush();
     }

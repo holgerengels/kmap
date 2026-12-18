@@ -26,14 +26,14 @@ import static kmap.JSON.loong;
 import static kmap.JSON.string;
 
 public class SearchServlet extends JsonServlet {
-    private Couch couch;
+    private Storage couch;
     private Tests tests;
     private String file;
 
     @Override
     public void init() throws ServletException {
         super.init();
-        couch = new Couch(properties);
+        couch = new Storage(properties);
         tests = new Tests(couch);
     }
 

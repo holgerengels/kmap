@@ -122,17 +122,17 @@ public class AuthServlet extends JsonServlet {
         }
     }
 
-    private CouchDBAuthConnection getCouchDBConnection() {
+    private MongoAuthConnection getMongoAuthConnection() {
         AuthConnection connection = AuthConnection.get(properties);
-        if (connection instanceof CouchDBAuthConnection) {
-            return (CouchDBAuthConnection) connection;
+        if (connection instanceof MongoAuthConnection) {
+            return (MongoAuthConnection) connection;
         }
         return null;
     }
 
     private void handleRegister(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Registration ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
@@ -151,7 +151,7 @@ public class AuthServlet extends JsonServlet {
 
         if (displayName == null) displayName = userid;
 
-        JsonObject result = couchDB.register(userid, email, password, displayName);
+        JsonObject result = mongoAuth.register(userid, email, password, displayName);
         if (result != null) {
             writeResponse(req, resp, new JsonPrimitive("registered"));
         } else {
@@ -160,8 +160,8 @@ public class AuthServlet extends JsonServlet {
     }
 
     private void handleResetPassword(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Passwort-Reset ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
@@ -175,7 +175,7 @@ public class AuthServlet extends JsonServlet {
             return;
         }
 
-        String token = couchDB.createResetToken(email);
+        String token = mongoAuth.createResetToken(email);
         if (token != null) {
             mailService.sendPasswordResetMail(email, token, Server.CLIENT.get());
         }
@@ -184,8 +184,8 @@ public class AuthServlet extends JsonServlet {
     }
 
     private void handleResetPasswordConfirm(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Passwort-Reset ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
@@ -200,7 +200,7 @@ public class AuthServlet extends JsonServlet {
             return;
         }
 
-        if (couchDB.resetPassword(token, newPassword)) {
+        if (mongoAuth.resetPassword(token, newPassword)) {
             writeResponse(req, resp, new JsonPrimitive("Passwort wurde ge\u00e4ndert"));
         } else {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Ung\u00fcltiger oder abgelaufener Token");
@@ -210,8 +210,8 @@ public class AuthServlet extends JsonServlet {
     private void handleChangePassword(HttpServletRequest req, HttpServletResponse resp) throws IOException {
         if (!authentication.handle(req, resp)) return;
 
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Passwort\u00e4nderung ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
@@ -232,7 +232,7 @@ public class AuthServlet extends JsonServlet {
             return;
         }
 
-        if (couchDB.changePassword(userid, newPassword)) {
+        if (mongoAuth.changePassword(userid, newPassword)) {
             writeResponse(req, resp, new JsonPrimitive("Passwort wurde ge\u00e4ndert"));
         } else {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Altes Passwort ist falsch");
@@ -247,10 +247,10 @@ public class AuthServlet extends JsonServlet {
         // Delete user data (states)
         // States deletion is handled by the existing delete mechanism
 
-        // Delete CouchDB account if this is a CouchDB instance
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB != null) {
-            couchDB.deleteUser(userid);
+        // Delete MongoDB account if this is a MongoDB auth instance
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth != null) {
+            mongoAuth.deleteUser(userid);
         }
 
         req.getSession().removeAttribute("user");
@@ -264,13 +264,13 @@ public class AuthServlet extends JsonServlet {
         if (!authentication.handle(req, resp)) return;
         authentication.checkRole(req, "admin");
 
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             writeResponse(req, resp, new JsonArray());
             return;
         }
 
-        List<JsonObject> users = couchDB.listUsers();
+        List<JsonObject> users = mongoAuth.listUsers();
         JsonArray array = new JsonArray();
         users.forEach(array::add);
         writeResponse(req, resp, array);
@@ -280,8 +280,8 @@ public class AuthServlet extends JsonServlet {
         if (!authentication.handle(req, resp)) return;
         authentication.checkRole(req, "admin");
 
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Benutzerverwaltung ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
@@ -301,7 +301,7 @@ public class AuthServlet extends JsonServlet {
         if (displayName == null) displayName = userid;
         if (email == null) email = "";
 
-        JsonObject result = couchDB.register(userid, email, password, displayName);
+        JsonObject result = mongoAuth.register(userid, email, password, displayName);
         if (result != null) {
             writeResponse(req, resp, new JsonPrimitive(userid));
         } else {
@@ -313,8 +313,8 @@ public class AuthServlet extends JsonServlet {
         if (!authentication.handle(req, resp)) return;
         authentication.checkRole(req, "admin");
 
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Benutzerverwaltung ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
@@ -325,7 +325,7 @@ public class AuthServlet extends JsonServlet {
         String displayName = JSON.string(object, "displayName");
         JsonArray roles = object.has("roles") ? object.getAsJsonArray("roles") : null;
 
-        couchDB.updateUser(userid, email, displayName, roles);
+        mongoAuth.updateUser(userid, email, displayName, roles);
         writeResponse(req, resp, new JsonPrimitive(userid));
     }
 
@@ -333,13 +333,13 @@ public class AuthServlet extends JsonServlet {
         if (!authentication.handle(req, resp)) return;
         authentication.checkRole(req, "admin");
 
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Benutzerverwaltung ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
 
-        couchDB.deleteUser(userid);
+        mongoAuth.deleteUser(userid);
         writeResponse(req, resp, new JsonPrimitive(userid));
     }
 
@@ -347,14 +347,14 @@ public class AuthServlet extends JsonServlet {
         if (!authentication.handle(req, resp)) return;
         authentication.checkRole(req, "admin");
 
-        CouchDBAuthConnection couchDB = getCouchDBConnection();
-        if (couchDB == null) {
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Benutzerverwaltung ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
 
         // Find user's email and create reset token
-        List<JsonObject> users = couchDB.listUsers();
+        List<JsonObject> users = mongoAuth.listUsers();
         String email = null;
         for (JsonObject user : users) {
             if (userid.equals(JSON.string(user, "userid"))) {
@@ -364,7 +364,7 @@ public class AuthServlet extends JsonServlet {
         }
 
         if (email != null && !email.isEmpty()) {
-            String token = couchDB.createResetToken(email);
+            String token = mongoAuth.createResetToken(email);
             if (token != null) {
                 mailService.sendPasswordResetMail(email, token, Server.CLIENT.get());
             }

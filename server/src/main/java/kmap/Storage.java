@@ -27,11 +27,11 @@ import static kmap.JSON.*;
  * Created by holger on 04.04.17.
  * Refactored to MongoDB backend.
  */
-public class Couch extends Server {
+public class Storage extends Server {
 
     private final MongoConnection connection;
 
-    public Couch(Properties properties) {
+    public Storage(Properties properties) {
         super(properties);
         connection = new MongoConnection(properties);
     }
@@ -56,7 +56,7 @@ public class Couch extends Server {
         return MongoConnection.getGson();
     }
 
-    public synchronized JsonArray loadModule(String subject, String module) {
+    public JsonArray loadModule(String subject, String module) {
         List<JsonObject> objects = loadModuleAsList(subject, module);
         return toArray(objects);
     }
@@ -121,7 +121,7 @@ public class Couch extends Server {
         return toArray(objects);
     }
 
-    public synchronized JsonArray loadModules() {
+    public JsonArray loadModules() {
         List<Bson> pipeline = Arrays.asList(
             Aggregates.match(Filters.and(
                 Filters.eq("instance", instance()),
@@ -441,11 +441,11 @@ public class Couch extends Server {
             (topic == null || topic.equals(string(element, "topic")));
     }
 
-    public synchronized JsonObject chapter(String subject, String name) {
+    public JsonObject chapter(String subject, String name) {
         return chapter(subject, name, false);
     }
 
-    public synchronized JsonObject chapter(String subject, String name, boolean includeContent) {
+    public JsonObject chapter(String subject, String name, boolean includeContent) {
         List<JsonObject> objects = loadChapterAsList(subject, name);
         Map<String, Node> nodes = new HashMap<>();
         Map<String, Connection> connections = new HashMap<>();
@@ -817,7 +817,7 @@ public class Couch extends Server {
         return o;
     }
 
-    public synchronized JsonArray search(String filter) {
+    public JsonArray search(String filter) {
         Bson query = Filters.and(
             Filters.eq("instance", instance()),
             Filters.text(filter)
@@ -1115,7 +1115,7 @@ public class Couch extends Server {
         return object;
     }
 
-    public synchronized JsonArray checks(String subject) {
+    public JsonArray checks(String subject) {
         Bson filter = Filters.and(
             Filters.eq("instance", instance()),
             Filters.eq("subject", subject),
@@ -1177,7 +1177,7 @@ public class Couch extends Server {
         return JSON.string(object, "_id") + ": " + JSON.string(object, "chapter") + "/" + JSON.string(object, "topic");
     }
 
-    public synchronized JsonArray list(String subject, String chapter) {
+    public JsonArray list(String subject, String chapter) {
         Bson filter = chapter != null
             ? Filters.and(Filters.eq("instance", instance()), Filters.eq("subject", subject), Filters.eq("chapter", chapter))
             : Filters.and(Filters.eq("instance", instance()), Filters.eq("subject", subject));

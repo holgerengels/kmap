@@ -65,6 +65,7 @@ public class JsonLDTest {
         card.addProperty("subject", "Physik");
         card.addProperty("chapter", "Mechanik");
         card.addProperty("topic", "Kraft");
+        card.addProperty("meta", "");
         card.addProperty("summary", "Zusammenfassung");
         card.addProperty("thumb", "material.pdf");
 
@@ -80,5 +81,25 @@ public class JsonLDTest {
         assertFalse(mainEntity.has("educationalLevel"));
         assertFalse(mainEntity.has("oeh:educationalContext"));
         assertFalse(mainEntity.has("typicalAgeRange"));
+    }
+
+    @Test
+    public void appendsWebpParamForSvgThumbInJsonLd() {
+        JsonObject card = new JsonObject();
+        card.addProperty("subject", "Mathematik");
+        card.addProperty("chapter", "Differentialrechnung");
+        card.addProperty("topic", "Differenzierbarkeit");
+        card.addProperty("meta", "");
+        card.addProperty("summary", "Eine Funktion ist dort differenzierbar");
+        card.addProperty("thumb", "betrag.svg");
+
+        String json = new JsonLD().articleLD(card);
+        JsonObject mainEntity = JsonParser.parseString(json)
+                .getAsJsonObject()
+                .getAsJsonObject("mainEntity");
+
+        assertEquals("Eine Funktion ist dort differenzierbar", mainEntity.get("description").getAsString());
+        assertEquals("https://kmap.eu/server/data/Mathematik/Differentialrechnung/Differenzierbarkeit/betrag.svg?instance=root&webp",
+                mainEntity.get("image").getAsString());
     }
 }

@@ -6,10 +6,14 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.Properties;
 
 public class JsonServlet extends HttpServlet {
+    private static final Logger LOG = LoggerFactory.getLogger(JsonServlet.class);
     protected Properties properties;
     protected Authentication authentication;
 
@@ -92,7 +96,7 @@ public class JsonServlet extends HttpServlet {
                 if (i != -1)
                     referer = referer.substring(0, i);
 
-                System.out.println(referer);
+                LOG.debug("CORS origin: {}", referer);
                 resp.setHeader("Access-Control-Allow-Origin", referer);
             }
             resp.setHeader("Access-Control-Allow-Credentials", "true");
@@ -123,12 +127,28 @@ public class JsonServlet extends HttpServlet {
             return client;
         }
 
-        System.out.println("WARNING: instance not specified = root");
+        LOG.debug("Instance not specified, defaulting to root");
         return "root";
     }
 
     private static String getHeader(HttpServletRequest request, String name) {
         String value = request.getHeader(name);
         return value != null && value.length() != 0 ? value : null;
+    }
+
+    protected static String getFileName(Part part) {
+        String header = part.getHeader("content-disposition");
+        if (header != null) {
+            for (String content : header.split(";")) {
+                if (content.trim().startsWith("filename")) {
+                    String raw = content.substring(content.indexOf("=") + 2, content.length() - 1);
+                    int slash = Math.max(raw.lastIndexOf('/'), raw.lastIndexOf('\\'));
+                    String base = slash >= 0 ? raw.substring(slash + 1) : raw;
+                    base = base.replace("..", "_").replaceAll("[\\p{Cntrl}]", "");
+                    return base.isEmpty() ? "noname" : base;
+                }
+            }
+        }
+        return "noname";
     }
 }

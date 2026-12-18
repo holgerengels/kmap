@@ -14,10 +14,10 @@ import org.mindrot.jbcrypt.BCrypt;
 import java.util.*;
 import java.util.stream.Collectors;
 
-public class CouchDBAuthConnection extends AuthConnection {
+public class MongoAuthConnection extends AuthConnection {
     private final MongoConnection connection;
 
-    public CouchDBAuthConnection(Properties properties) {
+    public MongoAuthConnection(Properties properties) {
         this.connection = new MongoConnection(properties);
     }
 

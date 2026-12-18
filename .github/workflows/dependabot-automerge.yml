@@ -1,0 +1,128 @@
+name: Dependabot Auto-Merge & Publish
+
+on:
+  workflow_run:
+    workflows: ["CI & Docker Publish"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  packages: write
+
+concurrency:
+  group: dependabot-automerge-master
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Auto-Merge Minor/Patch PR
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+      master_sha: ${{ steps.sha.outputs.master_sha }}
+    steps:
+      - name: Prüfe Dependabot-PR & merge Minor/Patch automatisch
+        id: merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          PR_JSON=$(gh api "repos/${REPO}/pulls?state=open&base=master" \
+            --jq "[.[] | select(.head.sha == \"${HEAD_SHA}\" and (.user.login == \"dependabot[bot]\" or .user.login == \"app/dependabot\"))][0]")
+
+          if [ -z "${PR_JSON}" ] || [ "${PR_JSON}" = "null" ]; then
+            echo "Kein offener Dependabot-PR für Commit ${HEAD_SHA} gefunden."
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_NUMBER=$(printf '%s' "${PR_JSON}" | jq -r '.number')
+          COMMIT_MSGS=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --jq '.[].commit.message')
+
+          if ! printf '%s\n' "${COMMIT_MSGS}" | grep -q 'updated-dependencies:'; then
+            echo "Keine Dependabot-Metadaten in PR #${PR_NUMBER} gefunden – überspringe Auto-Merge."
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if printf '%s\n' "${COMMIT_MSGS}" | grep -qE 'update-type:[[:space:]]*version-update:semver-major'; then
+            echo "PR #${PR_NUMBER} enthält ein Major-Update – bleibt zur manuellen Prüfung offen."
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Merge grünen Minor-/Patch-PR #${PR_NUMBER} (${HEAD_SHA})..."
+          gh pr merge "${PR_NUMBER}" \
+            --repo "${REPO}" \
+            --squash \
+            --delete-branch \
+            --match-head-commit "${HEAD_SHA}"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+
+      # Merges über GITHUB_TOKEN lösen keinen neuen `on: push`-Workflow aus,
+      # daher ermitteln wir den frisch gemergten master-Commit hier für den nachfolgenden Publish-Job.
+      - name: Checkout aktualisiertes master
+        if: steps.merge.outputs.merged == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Ermittle neuen master-Commit-SHA
+        if: steps.merge.outputs.merged == 'true'
+        id: sha
+        run: echo "master_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: Build & Push GHCR (${{ matrix.name }})
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: kmap-server
+            dockerfile: deploy/server.docker
+          - name: kmap-frontend
+            dockerfile: deploy/frontend.docker
+          - name: kmap-snappy
+            dockerfile: deploy/snappy.docker
+    steps:
+      - name: Checkout aktualisiertes master
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Compute lowercase GHCR owner
+        id: meta
+        run: echo "owner=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          pull: true
+          push: true
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:sha-${{ needs.merge.outputs.master_sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

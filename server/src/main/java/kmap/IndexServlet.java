@@ -5,6 +5,8 @@ import com.google.gson.*;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,7 +29,8 @@ import static kmap.URLs.encodePath;
 
 // http://jetty:8080/server/index/browser/Mathematik/Differentialrechnung/Differenzierbarkeit
 public class IndexServlet extends JsonServlet {
-    private Couch couch;
+    private static final Logger LOG = LoggerFactory.getLogger(IndexServlet.class);
+    private Storage couch;
     private HttpClient httpClient;
     private String indexUrl;
     private volatile String cachedIndexHtml;
@@ -38,7 +41,7 @@ public class IndexServlet extends JsonServlet {
     @Override
     public void init() throws ServletException {
         super.init();
-        couch = new Couch(properties);
+        couch = new Storage(properties);
         indexUrl = properties.getProperty("indexUrl", properties.getProperty("frontend.index.url", "http://frontend/app/index.html"));
         httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
@@ -179,7 +182,9 @@ public class IndexServlet extends JsonServlet {
                         String cardMeta = string(card, "meta");
                         String cardSummary = string(card, "summary");
                         String cardDescription = string(card, "description");
-                        description = cardMeta != null ? cardMeta : cardSummary != null ? cardSummary : description;
+                        description = (cardMeta != null && !cardMeta.isBlank()) ? cardMeta
+                                : (cardSummary != null && !cardSummary.isBlank()) ? cardSummary
+                                : description;
                         StringBuilder textBuilder = new StringBuilder();
                         textBuilder.append("<h1>").append(escapeHtml(title)).append("</h1>");
                         if (cardSummary != null && !cardSummary.isBlank()) {
@@ -276,7 +281,9 @@ public class IndexServlet extends JsonServlet {
                             String cardMeta = string(card, "meta");
                             String cardSummary = string(card, "summary");
                             String cardDescription = string(card, "description");
-                            description = cardMeta != null ? cardMeta : cardSummary != null ? cardSummary : description;
+                            description = (cardMeta != null && !cardMeta.isBlank()) ? cardMeta
+                                    : (cardSummary != null && !cardSummary.isBlank()) ? cardSummary
+                                    : description;
                             author = string(card, "author");
                             created = JSON.date(card, "created");
                             modified = JSON.date(card, "modified");
@@ -323,12 +330,10 @@ public class IndexServlet extends JsonServlet {
                     url = SERVER + "app/";
                 }
             }
-            System.out.println("title = " + title);
-            System.out.println("description = " + description);
-            //System.out.println("text = " + text);
+            LOG.debug("title = {}, description = {}", title, description);
         }
         catch (Exception e) {
-            e.printStackTrace();
+            LOG.error("Error rendering index page", e);
             sendError(req, resp, e);
             return;
         }
@@ -371,7 +376,7 @@ public class IndexServlet extends JsonServlet {
             builder.append("<meta name=\"article:author\" content=\"").append(author).append("\">");
 
         if (embeddedTopic != null)
-            builder.append("<script id=\"embedded-topic\" type=\"json\"><!--//--><![CDATA[//><!--").append(embeddedTopic).append("//--><!]]></script>");
+            builder.append("<script id=\"embedded-topic\" type=\"application/json\">").append(embeddedTopic.replace("</", "<\\/")).append("</script>");
 
         string = string.replace("<meta gen=\"\">", builder);
         string = string.replace("<meta jsonld=\"\">", jsonld != null
@@ -381,6 +386,7 @@ public class IndexServlet extends JsonServlet {
         if (text != null && !text.isEmpty()) {
             string = string.replace("<ogtext></ogtext>", text);
             string = string.replace("<ogtext/>", text);
+            string = string.replace("<ogtext>", text);
         }
 
         newSessionHeader(req, resp);

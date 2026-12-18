@@ -21,13 +21,13 @@ import java.util.stream.Collectors;
 import static kmap.JSON.*;
 
 public class EduTagsServlet extends JsonServlet {
-    private Couch couch;
+    private Storage couch;
     private String file;
 
     @Override
     public void init() throws ServletException {
         super.init();
-        couch = new Couch(properties);
+        couch = new Storage(properties);
     }
 
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {

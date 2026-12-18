@@ -11,6 +11,11 @@ import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.util.thread.QueuedThreadPool;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.concurrent.Executors;
 
 /**
@@ -22,9 +27,29 @@ public class Main {
 
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
+        if (args.length > 0 && "--healthcheck".equals(args[0])) {
+            System.exit(checkHealth(port) ? 0 : 1);
+        }
         Server server = createServer(port);
         server.start();
         server.join();
+    }
+
+    static boolean checkHealth(int port) {
+        try (HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(3))
+                .build()) {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("http://127.0.0.1:" + port + "/server/health"))
+                    .timeout(Duration.ofSeconds(3))
+                    .GET()
+                    .build();
+            HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+            return response.statusCode() == 200;
+        }
+        catch (Exception e) {
+            return false;
+        }
     }
 
     /**
@@ -64,6 +89,7 @@ public class Main {
         add(ctx, SearchServlet.class,         false, "/search/*");
         add(ctx, AuthServlet.class,           false, "/auth");
         add(ctx, AIConnectorServlet.class,    false, "/aiconnector/*");
+        add(ctx, HealthServlet.class,         false, "/health");
 
         server.setHandler(ctx);
         server.setStopAtShutdown(true);

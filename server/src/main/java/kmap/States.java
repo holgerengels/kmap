@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.ReplaceOptions;
 import org.bson.Document;
 
 import java.io.FileInputStream;
@@ -17,15 +18,15 @@ import java.util.regex.Pattern;
  * Refactored to MongoDB backend.
  */
 public class States {
-    private final Couch couch;
+    private final Storage couch;
     private final MongoConnection connection;
 
-    public States(Couch couch) {
+    public States(Storage couch) {
         this.couch = couch;
         this.connection = couch.getConnection();
     }
 
-    public Couch getCouch() {
+    public Storage getCouch() {
         return couch;
     }
 
@@ -37,14 +38,14 @@ public class States {
         return connection.getInstance();
     }
 
-    public synchronized JsonObject states(String user, String subject) {
+    public JsonObject states(String user, String subject) {
         String id = instance() + ":" + user + "." + subject;
         Document doc = states().find(Filters.eq("_id", id)).first();
         if (doc == null) {
             JsonObject states = new JsonObject();
             states.addProperty("_id", id);
             states.addProperty("instance", instance());
-            states().insertOne(MongoConnection.toDocument(states));
+            states().replaceOne(Filters.eq("_id", id), MongoConnection.toDocument(states), new ReplaceOptions().upsert(true));
             return states;
         }
 
@@ -61,7 +62,7 @@ public class States {
         return states;
     }
 
-    public synchronized JsonObject statesAndProgress(String user, String subject) {
+    public JsonObject statesAndProgress(String user, String subject) {
         JsonObject states = states(user, subject);
         states.remove("_id");
         states.remove("_rev");
@@ -80,24 +81,24 @@ public class States {
         Map<String, Set<String>> aggregates = new HashMap<>();
         couch.aggregates(links, aggregates, subject);
 
-        Map<String, Couch.WeightedSum> weightedSums = averages(states, counts, aggregates);
-        for (Map.Entry<String, Couch.WeightedSum> entry : weightedSums.entrySet()) {
+        Map<String, Storage.WeightedSum> weightedSums = averages(states, counts, aggregates);
+        for (Map.Entry<String, Storage.WeightedSum> entry : weightedSums.entrySet()) {
             String chapter = entry.getKey();
-            Couch.WeightedSum weightedSum = entry.getValue();
+            Storage.WeightedSum weightedSum = entry.getValue();
             states.addProperty(chapter, Math.round(weightedSum.average()));
             states.addProperty(chapter + "*", weightedSum.getCount());
             states.addProperty(chapter + "#", weightedSum.getTarget());
         }
     }
 
-    private Map<String, Couch.WeightedSum> averages(JsonObject states, Map<String, Integer> counts, Map<String, Set<String>> aggregates) {
-        Map<String, Couch.WeightedSum> weightedSums = new HashMap<>();
+    private Map<String, Storage.WeightedSum> averages(JsonObject states, Map<String, Integer> counts, Map<String, Set<String>> aggregates) {
+        Map<String, Storage.WeightedSum> weightedSums = new HashMap<>();
         for (Map.Entry<String, Set<String>> entry : aggregates.entrySet()) {
             String chapter = entry.getKey();
-            Couch.WeightedSum sum = weights(states, chapter);
+            Storage.WeightedSum sum = weights(states, chapter);
             sum.target(counts.getOrDefault(chapter, 0));
             for (String aggregatedChapter : entry.getValue()) {
-                Couch.WeightedSum aggregatedSum = weights(states, aggregatedChapter);
+                Storage.WeightedSum aggregatedSum = weights(states, aggregatedChapter);
                 sum.add(aggregatedSum);
                 sum.target(counts.getOrDefault(aggregatedChapter, 0));
             }
@@ -106,8 +107,8 @@ public class States {
         return weightedSums;
     }
 
-    private Couch.WeightedSum weights(JsonObject states, String chapter) {
-        Couch.WeightedSum sum = new Couch.WeightedSum();
+    private Storage.WeightedSum weights(JsonObject states, String chapter) {
+        Storage.WeightedSum sum = new Storage.WeightedSum();
         for (Map.Entry<String, JsonElement> entry : states.entrySet()) {
             if (entry.getKey().startsWith(chapter + ".") && !entry.getKey().endsWith("*") && !entry.getKey().endsWith("#")) {
                 int value = entry.getValue().getAsInt();
@@ -146,7 +147,7 @@ public class States {
 
     public static void main(String[] args) throws IOException {
         Server.CLIENT.set("root");
-        States states = new States(new Couch(readProperties(args[0])));
+        States states = new States(new Storage(readProperties(args[0])));
         states.delete("h.engels");
     }
 

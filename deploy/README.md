@@ -16,9 +16,12 @@ Hierfür wird ein GitHub Personal Access Token (PAT) mit dem Scope `write:packag
 
 ---
 
-## 2. Images bauen und pushen
+## 2. Images bauen und pushen (CI & lokal)
 
-### Alle Images bauen & pushen:
+### Automatisch über GitHub Actions (CI / Dependabot)
+* Bei jedem Push auf `master`, bei automatisch gemergten Dependabot-Minor/Patch-Updates (`.github/workflows/dependabot-automerge.yml`) sowie jeden Montag um 04:00 UTC (`pull: true` für aktuelle Base-Images) baut `.github/workflows/ci.yml` alle 3 Images (`kmap-server`, `kmap-frontend`, `kmap-snappy`) und pusht sie als `:latest` und `:sha-<commit>` nach GHCR.
+
+### Optional lokal bauen & pushen:
 ```bash
 deploy/build_and_push.sh
 ```
@@ -28,7 +31,6 @@ deploy/build_and_push.sh
 deploy/build_and_push.sh server      # Nur kmap-server (Embedded Jetty 12)
 deploy/build_and_push.sh frontend    # Nur kmap-frontend (Client SPA / Nginx)
 deploy/build_and_push.sh snappy      # Nur kmap-snappy (Puppeteer Screenshot Service)
-deploy/build_and_push.sh couchdb     # Nur kmap-couchdb (CouchDB mit jq)
 ```
 
 ---
