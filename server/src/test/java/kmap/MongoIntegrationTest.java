@@ -356,9 +356,11 @@ public class MongoIntegrationTest {
             JsonArray teacherCourses = courses.courses("teacher1");
             assertEquals(1, teacherCourses.size());
             assertEquals("Kurs10a", teacherCourses.get(0).getAsJsonObject().get("name").getAsString());
+            assertTrue(teacherCourses.get(0).getAsJsonObject().has("students"), "Teacher courses() must include students array");
 
             JsonArray studentTimelines = courses.timelines("alice");
             assertEquals(1, studentTimelines.size());
+            assertFalse(studentTimelines.get(0).getAsJsonObject().has("students"), "Student timelines() must not leak classmate IDs");
 
             courses.deleteCourse("teacher1", "{\"name\":\"Kurs10a\"}");
             assertEquals(0, courses.courses("teacher1").size());

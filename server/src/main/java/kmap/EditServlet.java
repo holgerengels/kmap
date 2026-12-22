@@ -1,7 +1,6 @@
 package kmap;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import org.apache.commons.io.IOUtils;
 
@@ -11,14 +10,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.Part;
 
-import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * Created by holger on 09.05.16.
@@ -32,9 +26,8 @@ import java.util.Map;
 public class EditServlet
     extends JsonServlet
 {
+    private static final String SESSION_UPLOADS_KEY = "kmap.uploads.edit";
     private Storage couch;
-
-    Map<String, Upload> uploads = Collections.synchronizedMap(new HashMap<>());
 
     @Override
     public void init() throws ServletException {
@@ -55,24 +48,26 @@ public class EditServlet
                     authentication.checkRole(req, "teacher");
                     log("save topic = " + save);
                     String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
-                    String command = couch.storeTopic(subject, save, json, uploads);
+                    Upload.SessionUploads sessionUploads = Upload.SessionUploads.getOrCreate(req.getSession(), SESSION_UPLOADS_KEY);
+                    String command = couch.storeTopic(subject, save, json, sessionUploads.snapshot());
                     if (command.startsWith("error:"))
                         sendError(req, resp, HttpServletResponse.SC_PRECONDITION_FAILED, command.substring("error:".length()));
-                    else
+                    else {
+                        sessionUploads.clearAndDeleteFiles();
                         writeResponse(req, resp, new JsonPrimitive(command));
-
-                    uploads.clear();
+                    }
                 }
                 else if (upload != null) {
+                    authentication.checkRole(req, "teacher");
                     log("upload file = " + upload);
+                    Upload.SessionUploads sessionUploads = Upload.SessionUploads.getOrCreate(req.getSession(), SESSION_UPLOADS_KEY);
                     for (Part part : req.getParts()) {
                         String name = getFileName(part);
                         String type = part.getHeader("content-type");
-                        Path path = Files.createTempFile("upload", name);
-                        IOUtils.copy(part.getInputStream(), Files.newOutputStream(path));
-                        uploads.put(name, new Upload(name, type, path));
-                        writeResponse(req, resp, new JsonPrimitive(upload));
+                        Path path = Upload.writeTempUpload(part.getInputStream());
+                        sessionUploads.put(name, new Upload(name, type, path));
                     }
+                    writeResponse(req, resp, new JsonPrimitive(upload));
                 }
             }
         }

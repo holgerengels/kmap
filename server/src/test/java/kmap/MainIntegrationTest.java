@@ -207,6 +207,65 @@ public class MainIntegrationTest {
                             .build(),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             assertEquals(403, vuDropAttempt.statusCode());
+
+            // 5. StateServlet IDOR protection (H2): reading or writing another user's state/courses/timelines is forbidden
+            HttpResponse<String> idorLoad = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/state?load=otheruser&subject=Mathematik"))
+                            .header("Cookie", cookiePair)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(403, idorLoad.statusCode());
+
+            HttpResponse<String> idorSave = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/state?save=otheruser&subject=Mathematik"))
+                            .header("Cookie", cookiePair)
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"Kap.Top\",\"rate\":4}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(403, idorSave.statusCode());
+
+            HttpResponse<String> idorCourses = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/state?courses=otherteacher"))
+                            .header("Cookie", cookiePair)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(403, idorCourses.statusCode());
+
+            HttpResponse<String> idorTimelines = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/state?timelines=otherstudent"))
+                            .header("Cookie", cookiePair)
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(403, idorTimelines.statusCode());
+
+            // 6.TestsServlet upload works for teacher session and cleans up on logout (H5)
+            HttpResponse<String> testUploadResponse = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/tests?upload=note.txt"))
+                            .header("Cookie", cookiePair)
+                            .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                            .POST(HttpRequest.BodyPublishers.ofString(multipartBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, testUploadResponse.statusCode());
+            assertEquals("\"note.txt\"", testUploadResponse.body());
+
+            HttpResponse<String> logoutResponse = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/auth?logout=teacher"))
+                            .header("Cookie", cookiePair)
+                            .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, logoutResponse.statusCode());
         }
         finally {
             server.stop();

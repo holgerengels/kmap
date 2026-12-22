@@ -87,22 +87,60 @@ public class JsonServlet extends HttpServlet {
         }
     }
 
+    private static final String DEFAULT_CORS_ORIGINS =
+            "https://kmap.eu,https://www.kmap.eu,"
+            + "http://localhost:9000,http://localhost:8000,http://localhost:8080,"
+            + "http://127.0.0.1:9000,http://127.0.0.1:8000,http://127.0.0.1:8080";
+
     static void corsHeaders(HttpServletRequest request, HttpServletResponse resp) {
         Properties properties = (Properties)request.getServletContext().getAttribute("properties");
-        if (Boolean.parseBoolean(properties.getProperty("cors"))) {
-            String referer = getHeader(request, "referer");
-            if (referer != null) {
-                int i = referer.indexOf("/", 9);
-                if (i != -1)
-                    referer = referer.substring(0, i);
-
-                LOG.debug("CORS origin: {}", referer);
-                resp.setHeader("Access-Control-Allow-Origin", referer);
+        if (properties != null && Boolean.parseBoolean(properties.getProperty("cors"))) {
+            String origin = extractOrigin(request);
+            if (isAllowedCorsOrigin(origin, properties)) {
+                LOG.debug("CORS origin: {}", origin);
+                resp.setHeader("Access-Control-Allow-Origin", origin);
+                resp.setHeader("Vary", "Origin");
+                resp.setHeader("Access-Control-Allow-Credentials", "true");
+                resp.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS, HEAD, PUT, POST");
+                resp.setHeader("Access-Control-Allow-Headers", "Origin, Accept, Content-Type, X-Requested-With, X-CSRF-Token, X-Instance");
             }
-            resp.setHeader("Access-Control-Allow-Credentials", "true");
-            resp.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS, HEAD, PUT, POST");
-            resp.setHeader("Access-Control-Allow-Headers", "Origin, Accept, Content-Type, X-Requested-With, X-CSRF-Token, X-Instance");
         }
+    }
+
+    static String extractOrigin(HttpServletRequest request) {
+        String origin = getHeader(request, "Origin");
+        if (origin != null) {
+            return origin.trim();
+        }
+        String referer = getHeader(request, "referer");
+        if (referer != null) {
+            int i = referer.indexOf("/", 9);
+            return (i != -1 ? referer.substring(0, i) : referer).trim();
+        }
+        return null;
+    }
+
+    static boolean isAllowedCorsOrigin(String origin, Properties properties) {
+        if (origin == null || origin.isEmpty() || "*".equals(origin)) {
+            return false;
+        }
+        String configured = null;
+        if (properties != null) {
+            configured = properties.getProperty("corsOrigins");
+            if (configured == null || configured.trim().isEmpty()) {
+                configured = properties.getProperty("cors.origins");
+            }
+        }
+        if (configured == null || configured.trim().isEmpty()) {
+            configured = DEFAULT_CORS_ORIGINS;
+        }
+        for (String entry : configured.split(",")) {
+            String allowed = entry.trim();
+            if (!allowed.isEmpty() && !"*".equals(allowed) && allowed.equalsIgnoreCase(origin)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     String extractClient(HttpServletRequest request) {

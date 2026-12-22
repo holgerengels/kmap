@@ -31,6 +31,7 @@ public class IdentitiesServlet
             Server.CLIENT.set(extractClient(req));
 
             if (authentication.handle(req, resp)) {
+                authentication.checkRole(req, "teacher");
                 String students = req.getParameter("students");
                 String classes = req.getParameter("classes");
                 String match = req.getParameter("match");
@@ -54,6 +55,9 @@ public class IdentitiesServlet
                 else
                     log("unknown request " + req.getParameterMap());
             }
+        }
+        catch (Authentication.AuthException e) {
+            sendError(req, resp, HttpServletResponse.SC_FORBIDDEN, e.getMissingRole());
         }
         catch (Exception e) {
             e.printStackTrace();

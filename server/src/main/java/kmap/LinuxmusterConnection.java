@@ -58,7 +58,7 @@ public class LinuxmusterConnection
     }
 
     private LdapContext authContext(String user, String password) throws NamingException {
-        user = "uid=" + user + "," + getProperty("linuxmuster.userbase");
+        user = "uid=" + escapeLdapDnValue(user) + "," + getProperty("linuxmuster.userbase");
         return context(user, password);
     }
     private LdapContext adminContext() throws NamingException {
@@ -76,28 +76,34 @@ public class LinuxmusterConnection
 
     @Override
     Set<String> doauthenticate(String user, String password) {
+        if (user == null || user.isBlank() || password == null || password.isEmpty()) {
+            return null;
+        }
         try {
             LdapContext context = authContext(user, password);
+            try {
+                Set<String> roles = new HashSet<>();
+                roles.add("user");
 
-            Set<String> roles = new HashSet<>();
-            roles.add("user");
+                String searchFilter = "(&(objectClass=posixAccount)(uid=" + escapeLdapFilter(user) + "))";
+                SearchControls searchControls = new SearchControls();
+                searchControls.setReturningAttributes(new String[] { "homeDirectory" });
+                searchControls.setSearchScope(SearchControls.SUBTREE_SCOPE);
+                searchControls.setCountLimit(10);
+                NamingEnumeration results = context.search(getProperty("linuxmuster.userbase"), searchFilter, searchControls);
+                if (results.hasMoreElements()) {
+                    SearchResult searchResult = (SearchResult)results.nextElement();
+                    Attributes attributes = searchResult.getAttributes();
+                    roles.add(teacherOrStudent(attributes));
+                }
+                if (results.hasMoreElements())
+                    throw new RuntimeException("Häh?");
 
-            String searchFilter = "(&(objectClass=posixAccount)(uid=" + user + "))";
-            SearchControls searchControls = new SearchControls();
-            searchControls.setReturningAttributes(new String[] { "homeDirectory" });
-            searchControls.setSearchScope(SearchControls.SUBTREE_SCOPE);
-            searchControls.setCountLimit(10);
-            NamingEnumeration results = context.search(getProperty("linuxmuster.userbase"), searchFilter, searchControls);
-            if (results.hasMoreElements()) {
-                SearchResult searchResult = (SearchResult)results.nextElement();
-                Attributes attributes = searchResult.getAttributes();
-                roles.add(teacherOrStudent(attributes));
+                return roles;
             }
-            if (results.hasMoreElements())
-                throw new RuntimeException("Häh?");
-
-            context.close();
-            return roles;
+            finally {
+                context.close();
+            }
         }
         catch (AuthenticationException e) {
             System.out.println("ldap auth failed");
@@ -227,6 +233,9 @@ public class LinuxmusterConnection
 
     @Override
     public synchronized List<JsonObject> filterIdentities(String search) {
+        if (search == null) {
+            return Collections.emptyList();
+        }
         String finalSearch = search.toLowerCase();
         final List<JsonObject> objects = readStudents().stream()
                 .filter(jsonObject -> jsonObject.getAsJsonPrimitive("id").getAsString().toLowerCase().contains(finalSearch)
@@ -240,6 +249,9 @@ public class LinuxmusterConnection
     }
 
     public synchronized List<JsonObject> expandClass(String clazz) {
+        if (clazz == null) {
+            return Collections.emptyList();
+        }
         List<JsonObject> students = readStudents();
         return students.stream().filter(student -> clazz.equals(student.getAsJsonPrimitive("clazz").getAsString())).collect(Collectors.toList());
     }

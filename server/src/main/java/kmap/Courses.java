@@ -62,7 +62,11 @@ public class Courses {
         );
         List<JsonObject> objects = new ArrayList<>();
         for (Document doc : courses().find(filter).sort(Sorts.ascending("name"))) {
-            objects.add(MongoConnection.toJsonObject(doc));
+            JsonObject timeline = new JsonObject();
+            timeline.addProperty("subject", doc.getString("subject"));
+            timeline.addProperty("name", doc.getString("name"));
+            timeline.addProperty("curriculum", doc.getString("curriculum"));
+            objects.add(timeline);
         }
         return toArray(objects);
     }
@@ -114,7 +118,13 @@ public class Courses {
     public JsonObject courseStates(String user, String course, String subject) {
         Map<String, Storage.WeightedSum> map = new HashMap<>();
         JsonObject object = course(user, course);
+        if (object == null) {
+            return null;
+        }
         JsonArray array = object.getAsJsonArray("students");
+        if (array == null) {
+            array = new JsonArray();
+        }
         for (JsonElement element : array) {
             JsonObject studentStates = states.states(element.getAsString(), subject);
             studentStates.remove("_id");

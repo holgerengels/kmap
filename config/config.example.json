@@ -1,6 +1,7 @@
 {
   "server": {
     "cors": false,
+    "corsOrigins": ["https://kmap.eu", "https://www.kmap.eu"],
     "index": "/index.html",
     "indexUrl": "http://frontend/app/index.html",
     "mongo": {

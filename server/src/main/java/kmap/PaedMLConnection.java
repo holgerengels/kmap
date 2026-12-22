@@ -85,52 +85,34 @@ public class PaedMLConnection
 
     @Override
     Set<String> doauthenticate(String user, String password) {
+        if (!isValidUpnLocalPart(user) || password == null || password.isEmpty()) {
+            return null;
+        }
         try {
             LdapContext context = authContext(user, password);
+            try {
+                Set<String> roles = new HashSet<>();
+                roles.add("user");
 
-            Set<String> roles = new HashSet<>();
-            roles.add("user");
-
-            String searchFilter = "(&(objectClass=User)(cn=" + user + "))";
-            SearchControls searchControls = new SearchControls();
-            searchControls.setReturningAttributes(new String[] { "employeeType" });
-            searchControls.setSearchScope(SearchControls.SUBTREE_SCOPE);
-            searchControls.setCountLimit(10);
-            NamingEnumeration results = context.search(getProperty("paedml.userbase"), searchFilter, searchControls);
-            if (results.hasMoreElements()) {
-                SearchResult searchResult = (SearchResult)results.nextElement();
-                Attributes attributes = searchResult.getAttributes();
-                roles.add(teacherOrStudent(attributes));
-            }
-            if (results.hasMoreElements())
-                throw new RuntimeException("Häh?");
-
-            /*
-            if (!groupConfig.isEmpty()) {
-                String searchFilter = "(&(objectClass=User)(cn=" + user + "))";
+                String searchFilter = "(&(objectClass=User)(cn=" + escapeLdapFilter(user) + "))";
                 SearchControls searchControls = new SearchControls();
-                searchControls.setReturningAttributes(new String[] { "memberof", "displayName" });
+                searchControls.setReturningAttributes(new String[] { "employeeType" });
                 searchControls.setSearchScope(SearchControls.SUBTREE_SCOPE);
-                searchControls.setCountLimit(2000);
+                searchControls.setCountLimit(10);
                 NamingEnumeration results = context.search(getProperty("paedml.userbase"), searchFilter, searchControls);
-                while (results.hasMoreElements()) {
+                if (results.hasMoreElements()) {
                     SearchResult searchResult = (SearchResult)results.nextElement();
                     Attributes attributes = searchResult.getAttributes();
-                    List<String> groups = groups(attributes);
-                    for (String group : groups) {
-                        List<String> r = groupConfig.get(group);
-                        if (r != null)
-                            roles.addAll(r);
-                    }
-                    roles.add("displayName:" + name(attributes));
-
-                    //System.out.println("groups = " + groups);
-                    //System.out.println("roles = " + roles);
+                    roles.add(teacherOrStudent(attributes));
                 }
+                if (results.hasMoreElements())
+                    throw new RuntimeException("Häh?");
+
+                return roles;
             }
-             */
-            context.close();
-            return roles;
+            finally {
+                context.close();
+            }
         }
         catch (AuthenticationException e) {
             System.out.println("ldap auth failed");
@@ -256,6 +238,9 @@ public class PaedMLConnection
 
     @Override
     public synchronized List<JsonObject> filterIdentities(String search) {
+        if (search == null) {
+            return Collections.emptyList();
+        }
         String finalSearch = search.toLowerCase();
         final List<JsonObject> objects = readStudents().stream()
                 .filter(jsonObject -> jsonObject.getAsJsonPrimitive("id").getAsString().toLowerCase().contains(finalSearch)
@@ -269,6 +254,9 @@ public class PaedMLConnection
     }
 
     public synchronized List<JsonObject> expandClass(String clazz) {
+        if (clazz == null) {
+            return Collections.emptyList();
+        }
         List<JsonObject> students = readStudents();
         return students.stream().filter(student -> clazz.equals(student.getAsJsonPrimitive("clazz").getAsString())).collect(Collectors.toList());
     }

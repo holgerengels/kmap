@@ -39,6 +39,9 @@ public class MongoAuthConnection extends AuthConnection {
 
     @Override
     Set<String> doauthenticate(String user, String password) {
+        if (user == null || user.isBlank() || password == null || password.isEmpty()) {
+            return null;
+        }
         try {
             Document userDoc = users().find(Filters.or(
                 Filters.eq("_id", instance() + ":user:" + user),

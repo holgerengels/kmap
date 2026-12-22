@@ -2,12 +2,58 @@ package kmap;
 
 import com.google.gson.JsonObject;
 
+import javax.naming.ldap.Rdn;
 import java.util.*;
 
 import static java.util.Collections.EMPTY_LIST;
 
 public abstract class AuthConnection {
     private static Map<String, AuthConnection> INSTANCES = new HashMap<>();
+
+    /**
+     * Escapes an untrusted value for safe inclusion in an RFC 4515 LDAP search filter.
+     */
+    public static String escapeLdapFilter(String value) {
+        if (value == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\5c");
+                case '*'  -> sb.append("\\2a");
+                case '('  -> sb.append("\\28");
+                case ')'  -> sb.append("\\29");
+                case '\0' -> sb.append("\\00");
+                default   -> sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Escapes an untrusted attribute value for safe inclusion in an RFC 2253 / RFC 4514 LDAP DN.
+     */
+    public static String escapeLdapDnValue(String value) {
+        return value == null ? "" : Rdn.escapeValue(value);
+    }
+
+    /**
+     * Rejects characters that could manipulate a User Principal Name (user@DOMAIN) or inject control characters.
+     */
+    public static boolean isValidUpnLocalPart(String user) {
+        if (user == null || user.isBlank()) {
+            return false;
+        }
+        for (int i = 0; i < user.length(); i++) {
+            char c = user.charAt(i);
+            if (Character.isISOControl(c) || c == '@' || c == '\\' || c == '/') {
+                return false;
+            }
+        }
+        return true;
+    }
 
     public static synchronized AuthConnection get(Properties properties) {
         String instance = Authentication.currentInstance();
