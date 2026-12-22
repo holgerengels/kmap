@@ -21,6 +21,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.parser.Parser;
 import org.w3c.dom.DOMImplementation;
+import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
 
@@ -50,34 +51,43 @@ public class SvgRasterizer {
         return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, requestedWidth));
     }
 
+    private static XMLReader createHardenedXmlReader() throws TranscoderException {
+        try {
+            SAXParserFactory spf = SAXParserFactory.newInstance();
+            spf.setNamespaceAware(true);
+            spf.setValidating(false);
+            spf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            spf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            spf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            spf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            XMLReader reader = spf.newSAXParser().getXMLReader();
+            try {
+                reader.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            } catch (SAXException ignored) {
+            }
+            try {
+                reader.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            } catch (SAXException ignored) {
+            }
+            return reader;
+        } catch (ParserConfigurationException | SAXException e) {
+            throw new TranscoderException(e);
+        }
+    }
+
     private static class HardenedSvgDocumentFactory extends SAXSVGDocumentFactory {
         HardenedSvgDocumentFactory(String parser) {
             super(parser);
         }
 
         @Override
-        protected XMLReader createXMLReader() throws SAXException {
-            try {
-                SAXParserFactory spf = SAXParserFactory.newInstance();
-                spf.setNamespaceAware(true);
-                spf.setValidating(false);
-                spf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-                spf.setFeature("http://xml.org/sax/features/external-general-entities", false);
-                spf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-                spf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-                XMLReader reader = spf.newSAXParser().getXMLReader();
-                try {
-                    reader.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-                } catch (SAXException ignored) {
-                }
-                try {
-                    reader.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-                } catch (SAXException ignored) {
-                }
-                return reader;
-            } catch (ParserConfigurationException e) {
-                throw new SAXException(e);
+        public InputSource resolveEntity(String publicId, String systemId) throws SAXException {
+            InputSource bundled = super.resolveEntity(publicId, systemId);
+            if (bundled != null) {
+                return bundled;
             }
+            // Block arbitrary external entity / DTD resolution (return empty source instead of fetching systemId)
+            return new InputSource(new StringReader(""));
         }
     }
 
@@ -160,6 +170,7 @@ public class SvgRasterizer {
             transcoder.addTranscodingHint(PNGTranscoder.KEY_WIDTH, width);
         }
         TranscoderInput input = new TranscoderInput(new ByteArrayInputStream(svgBytes));
+        input.setXMLReader(createHardenedXmlReader());
         input.setURI("https://kmap.invalid/kmap.svg");
         transcoder.transcode(input, null);
         return transcoder.getBufferedImage();
