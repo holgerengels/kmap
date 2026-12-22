@@ -57,7 +57,7 @@ export class KMapContentManagerInstances extends Connected {
   }
 
   updated(changedProperties) {
-    if (changedProperties.has('_selectedIndex')) {
+    if (changedProperties.has('_selectedIndex') || (changedProperties.has('_instances') && this._selectedIndex >= 0)) {
       this._selected = this._instances[this._selectedIndex];
       this._editDescription = this._selected?.description || '';
       this._editAuthconf = this._selected?.authconf || '';

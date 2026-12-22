@@ -84,30 +84,40 @@ public class ContentManagerServlet
                 }
                 else if (create != null) {
                     authentication.checkRole(req, "admin");
+                    authentication.checkInstance(req, "root");
                     String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
                     instances.createInstance(json);
                     writeResponse(req, resp, new JsonPrimitive(create));
                 }
                 else if (edit != null) {
                     authentication.checkRole(req, "admin");
+                    authentication.checkInstance(req, "root");
                     String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
                     instances.editInstance(edit, json);
                     writeResponse(req, resp, new JsonPrimitive(edit));
                 }
                 else if (drop != null) {
                     authentication.checkRole(req, "admin");
+                    authentication.checkInstance(req, "root");
+                    if ("root".equals(drop)) {
+                        sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "cannot drop root instance");
+                        return;
+                    }
                     instances.dropInstance(drop);
                     writeResponse(req, resp, new JsonPrimitive(drop));
                 }
                 else if (sync != null) {
                     authentication.checkRole(req, "admin");
+                    authentication.checkInstance(req, "root");
                     String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
                     contentManager.syncInstance(json);
                     writeResponse(req, resp, new JsonPrimitive(sync));
                 }
                 else if (batchCards != null) {
                     authentication.checkRole(req, "admin");
+                    authentication.checkInstance(req, "root");
                     String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
+                    Server.CLIENT.set(batchCards);
                     int num = contentManager.batchCards(json);
                     writeResponse(req, resp, new JsonPrimitive(num));
                 }
@@ -135,7 +145,8 @@ public class ContentManagerServlet
             String exportModule = req.getParameter("export-module");
             String exportSet = req.getParameter("export-set");
             if (instances != null) {
-                JsonArray result = this.instances.instances();
+                boolean includeAuthconf = authentication.isInstanceAdmin(req, "root");
+                JsonArray result = this.instances.instances(includeAuthconf);
                 if (result != null)
                     writeResponse(req, resp, result);
             }

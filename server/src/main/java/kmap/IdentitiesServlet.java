@@ -28,6 +28,8 @@ public class IdentitiesServlet
         throws ServletException
     {
         try {
+            Server.CLIENT.set(extractClient(req));
+
             if (authentication.handle(req, resp)) {
                 String students = req.getParameter("students");
                 String classes = req.getParameter("classes");
@@ -56,6 +58,9 @@ public class IdentitiesServlet
         catch (Exception e) {
             e.printStackTrace();
             sendError(req, resp, e);
+        }
+        finally {
+            Server.CLIENT.remove();
         }
     }
 

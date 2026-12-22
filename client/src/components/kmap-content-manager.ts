@@ -18,11 +18,14 @@ import {resetStyles, colorStyles, fontStyles} from "./kmap-styles";
 @customElement('kmap-content-manager')
 export class KMapContentManager extends Connected {
   @state()
+  private _instance: string = '';
+  @state()
   private _roles: string[] = [];
 
 
   mapState(state: State) {
     return {
+      _instance: state.app.instance,
       _roles: state.app.roles,
     };
   }
@@ -51,7 +54,7 @@ export class KMapContentManager extends Connected {
     // language=HTML
     return html`
       <main id="content" class="board">
-        ${this._roles.includes('admin') ? html`<kmap-content-manager-instances></kmap-content-manager-instances>` : ''}
+        ${this._instance === 'root' && this._roles.includes('admin') ? html`<kmap-content-manager-instances></kmap-content-manager-instances>` : ''}
         ${this._roles.includes('admin') ? html`<kmap-content-manager-users></kmap-content-manager-users>` : ''}
         ${this._roles.includes('teacher') ? html`<kmap-content-manager-modules></kmap-content-manager-modules>` : ''}
         ${this._roles.includes('teacher') ? html`<kmap-content-manager-sets></kmap-content-manager-sets>` : ''}

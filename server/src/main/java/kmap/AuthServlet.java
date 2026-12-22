@@ -50,8 +50,13 @@ public class AuthServlet extends JsonServlet {
                 // Logout
                 logout = logout.toLowerCase();
                 System.out.println("logout = " + logout);
-                req.getSession().removeAttribute("user");
-                req.getSession().invalidate();
+                var session = req.getSession(false);
+                if (session != null) {
+                    session.removeAttribute("user");
+                    session.removeAttribute("roles");
+                    session.removeAttribute("instance");
+                    session.invalidate();
+                }
                 writeResponse(req, resp, new JsonPrimitive("logged out"));
             }
             else if (register != null) {
@@ -253,8 +258,13 @@ public class AuthServlet extends JsonServlet {
             mongoAuth.deleteUser(userid);
         }
 
-        req.getSession().removeAttribute("user");
-        req.getSession().invalidate();
+        var session = req.getSession(false);
+        if (session != null) {
+            session.removeAttribute("user");
+            session.removeAttribute("roles");
+            session.removeAttribute("instance");
+            session.invalidate();
+        }
         writeResponse(req, resp, new JsonPrimitive("Account gel\u00f6scht"));
     }
 

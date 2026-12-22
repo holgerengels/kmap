@@ -63,6 +63,11 @@ public class Authentication {
         return value;
     }
 
+    static String currentInstance() {
+        String client = Server.CLIENT.get();
+        return (client != null && !client.isEmpty()) ? client : "root";
+    }
+
     public boolean handle(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String login = request.getParameter("login");
         String logout = request.getParameter("logout");
@@ -72,12 +77,21 @@ public class Authentication {
                 Gson gson = new GsonBuilder().create();
                 JsonObject object = gson.fromJson(json, JsonObject.class);
                 String password = object.getAsJsonPrimitive("password").getAsString();
-                System.out.println("login = " + login);
+                String instance = currentInstance();
+                System.out.println("login = " + login + " (" + instance + ")");
                 try {
                     Set<String> roles = authenticate(login, password);
                     if (roles != null) {
-                        request.getSession().setAttribute("user", login);
-                        request.getSession().setAttribute("roles", roles);
+                        HttpSession session = request.getSession();
+                        if (!session.isNew()) {
+                            try {
+                                request.changeSessionId();
+                            } catch (IllegalStateException ignored) {
+                            }
+                        }
+                        session.setAttribute("user", login);
+                        session.setAttribute("roles", roles);
+                        session.setAttribute("instance", instance);
                         writeRoles(request, response, roles);
                     }
                     else
@@ -96,12 +110,24 @@ public class Authentication {
         else if (logout != null) {
             logout = logout.toLowerCase();
             System.out.println("logout = " + logout);
-            request.getSession().removeAttribute("user");
-            request.getSession().invalidate();
+            HttpSession session = request.getSession(false);
+            if (session != null) {
+                session.removeAttribute("user");
+                session.removeAttribute("roles");
+                session.removeAttribute("instance");
+                session.invalidate();
+            }
             JsonServlet.writeResponse(request, response, new JsonPrimitive("logged out"));
             return false;
         }
         else if (request.getSession().getAttribute("user") != null) {
+            String sessionInstance = (String) request.getSession().getAttribute("instance");
+            String requestInstance = currentInstance();
+            if (!requestInstance.equals(sessionInstance)) {
+                System.out.println("session instance mismatch: session=" + sessionInstance + ", request=" + requestInstance);
+                JsonServlet.sendError(request, response, HttpServletResponse.SC_UNAUTHORIZED, "session not authenticated for instance");
+                return false;
+            }
             return true;
         }
         else if (request.getSession().isNew()) {
@@ -122,9 +148,16 @@ public class Authentication {
         JsonServlet.writeResponse(request, resp, array);
     }
 
+    boolean isAuthenticationRequired() {
+        String configured = properties.getProperty("auth.authenticate");
+        return configured == null || !"false".equalsIgnoreCase(configured.trim());
+    }
+
     public Set<String> authenticate(String user, String password) {
-        boolean authenticate = Boolean.parseBoolean(getProperty("auth.authenticate"));
-        if (!authenticate && "admin".equals(password)) {
+        if (user == null || user.isBlank() || password == null || password.isEmpty()) {
+            return null;
+        }
+        if (!isAuthenticationRequired() && "admin".equals(password)) {
             Set<String> roles = new HashSet<>();
             roles.add("user");
             roles.add("admin");
@@ -148,7 +181,7 @@ public class Authentication {
         // 3. CSV auth fallback (when primary auth failed)
         if (roles == null && csv != null) {
             Account account = csv.get(user);
-            roles = account != null && account.match(password) ? account.roles : null;
+            roles = account != null && account.match(password) ? new HashSet<>(account.roles) : null;
 
             if (roles == null)
                 System.out.println("csv auth failed");
@@ -158,10 +191,32 @@ public class Authentication {
     }
 
     void checkRole(HttpServletRequest request, String role) throws AuthException {
-        HttpSession session = request.getSession();
-        Object user = session.getAttribute("user");
-        if (user == null || !(session.getAttribute("roles") instanceof Set<?> roles) || !roles.contains(role))
-            throw new AuthException("teacher");
+        HttpSession session = request.getSession(false);
+        String requestInstance = currentInstance();
+        if (session == null
+                || session.getAttribute("user") == null
+                || !requestInstance.equals(session.getAttribute("instance"))
+                || !(session.getAttribute("roles") instanceof Set<?> roles)
+                || !roles.contains(role))
+            throw new AuthException(role);
+    }
+
+    void checkInstance(HttpServletRequest request, String expectedInstance) throws AuthException {
+        HttpSession session = request.getSession(false);
+        if (session == null
+                || session.getAttribute("user") == null
+                || !expectedInstance.equals(currentInstance())
+                || !expectedInstance.equals(session.getAttribute("instance")))
+            throw new AuthException("admin");
+    }
+
+    boolean isInstanceAdmin(HttpServletRequest request, String expectedInstance) {
+        HttpSession session = request.getSession(false);
+        if (session == null || session.getAttribute("user") == null)
+            return false;
+        if (!expectedInstance.equals(currentInstance()) || !expectedInstance.equals(session.getAttribute("instance")))
+            return false;
+        return (session.getAttribute("roles") instanceof Set<?> roles) && roles.contains("admin");
     }
 
     static class Account {
@@ -180,7 +235,7 @@ public class Authentication {
         }
 
         boolean match(String password) {
-            return this.password.equals(password);
+            return !this.password.isEmpty() && !"--".equals(this.password) && this.password.equals(password);
         }
     }
 

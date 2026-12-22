@@ -29,6 +29,10 @@ public class Instances extends Server {
     }
 
     public JsonArray instances() {
+        return instances(false);
+    }
+
+    public JsonArray instances(boolean includeAuthconf) {
         JsonArray array = new JsonArray();
         MongoCollection<Document> cards = connection.getCollection("cards");
         Set<String> seen = new HashSet<>();
@@ -36,10 +40,7 @@ public class Instances extends Server {
             String name = doc.getString("instance");
             if (name != null) {
                 seen.add(name);
-                JsonObject instance = new JsonObject();
-                instance.addProperty("name", name);
-                instance.addProperty("description", doc.getString("description"));
-                instance.addProperty("authconf", doc.getString("authconf"));
+                JsonObject instance = instanceSummary(name, doc.getString("description"), doc.getString("authconf"), includeAuthconf);
                 array.add(instance);
             }
         }
@@ -54,11 +55,27 @@ public class Instances extends Server {
         return array;
     }
 
+    static JsonObject instanceSummary(String name, String description, String authconf, boolean includeAuthconf) {
+        JsonObject instance = new JsonObject();
+        instance.addProperty("name", name);
+        instance.addProperty("description", description);
+        if (includeAuthconf) {
+            instance.addProperty("authconf", authconf);
+        }
+        return instance;
+    }
+
     synchronized void editInstance(String name, String json) {
         MongoCollection<Document> cards = connection.getCollection("cards");
         JsonObject object = MongoConnection.getGson().fromJson(json, JsonObject.class);
         String description = string(object, "description");
-        String authconf = string(object, "authconf");
+        String authconf = object.has("authconf") ? string(object, "authconf") : null;
+        if (!object.has("authconf")) {
+            Document existing = cards.find(Filters.eq("_id", name + ":meta")).first();
+            if (existing != null) {
+                authconf = existing.getString("authconf");
+            }
+        }
 
         Document doc = new Document("_id", name + ":meta")
                 .append("instance", name)
@@ -67,7 +84,7 @@ public class Instances extends Server {
                 .append("authconf", authconf);
 
         cards.replaceOne(Filters.eq("_id", name + ":meta"), doc, new ReplaceOptions().upsert(true));
-        PaedMLConnection.kick();
+        AuthConnection.kick(name);
     }
 
     Properties authconf() {
@@ -113,5 +130,6 @@ public class Instances extends Server {
             connection.getCollection(col).deleteMany(Filters.eq("instance", name));
             System.out.println("dropped instance " + name + " from " + col);
         }
+        AuthConnection.kick(name);
     }
 }

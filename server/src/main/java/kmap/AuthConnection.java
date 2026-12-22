@@ -10,35 +10,40 @@ public abstract class AuthConnection {
     private static Map<String, AuthConnection> INSTANCES = new HashMap<>();
 
     public static synchronized AuthConnection get(Properties properties) {
-        AuthConnection connection = INSTANCES.get(Server.CLIENT.get());
+        String instance = Authentication.currentInstance();
+        AuthConnection connection = INSTANCES.get(instance);
         if (connection == null) {
             properties = new Properties(properties);
             properties.putAll(Instances.get(properties).authconf());
             if ("paedml".equals(properties.get("auth.type"))) {
-                System.out.println("New LDAPConnection\n" + properties.toString());
+                System.out.println("New LDAPConnection (" + instance + ")");
                 connection = new PaedMLConnection(properties);
             }
             else if ("linuxmuster".equals(properties.get("auth.type"))) {
-                System.out.println("New LinuxmusterConnection\n" + properties.toString());
+                System.out.println("New LinuxmusterConnection (" + instance + ")");
                 connection = new LinuxmusterConnection(properties);
             }
             else if ("couchdb".equals(properties.get("auth.type"))
                     || "mongo".equals(properties.get("auth.type"))
                     || "mongodb".equals(properties.get("auth.type"))
                     || properties.get("auth.type") == null) {
-                System.out.println("New MongoAuthConnection");
+                System.out.println("New MongoAuthConnection (" + instance + ")");
                 connection = new MongoAuthConnection(properties);
             }
             else
                 connection = new NoConnection();
 
-            INSTANCES.put(Server.CLIENT.get(), connection);
+            INSTANCES.put(instance, connection);
         }
         return connection;
     }
 
     public static synchronized void kick() {
-        INSTANCES.remove(Server.CLIENT.get());
+        kick(Authentication.currentInstance());
+    }
+
+    public static synchronized void kick(String instance) {
+        INSTANCES.remove(instance);
     }
 
     abstract Set<String> doauthenticate(String user, String password);

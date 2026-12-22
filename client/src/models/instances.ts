@@ -55,7 +55,8 @@ export default createModel({
     },
     forget(state) {
       return { ...state,
-        instances: [],
+        instances: state.instances.map(({name, description}) => ({name, description})),
+        timestamp: -1,
         error: "",
       };
     },
@@ -215,11 +216,33 @@ export default createModel({
       },
 
       'routing/change': async function (routing: RoutingState<string>) {
-        switch (routing.page) {
-          case 'content-manager':
-            document.title = "KMap - Content Manager";
+        const state = store.getState();
+        if (routing.page === 'content-manager') {
+          document.title = "KMap - Content Manager";
+          if (state.app.instance === 'root' && state.app.roles.includes('admin')) {
             dispatch.instances.load();
+          }
         }
+      },
+
+      'app/receivedLogin': async function () {
+        const state = store.getState();
+        if (state.app.instance === 'root' && state.app.roles.includes('admin')) {
+          dispatch.instances.forget();
+          dispatch.instances.load();
+        }
+      },
+
+      'app/receivedLogout': async function () {
+        dispatch.instances.forget();
+      },
+
+      'app/logout': async function () {
+        dispatch.instances.forget();
+      },
+
+      'app/chooseInstance': async function () {
+        dispatch.instances.forget();
       },
     }
   }

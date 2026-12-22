@@ -52,6 +52,7 @@ public class MainIntegrationTest {
         previousConfigProperty = System.getProperty(Config.SYSTEM_PROPERTY);
 
         Files.writeString(tempDir.resolve("root-users.csv"), "teacher,secret,teacher,admin\n", StandardCharsets.UTF_8);
+        Files.writeString(tempDir.resolve("vu-users.csv"), "schooladmin,schoolsecret,teacher,admin\n", StandardCharsets.UTF_8);
         Path configFile = tempDir.resolve("config.json");
         Files.writeString(configFile, """
                 {
@@ -154,6 +155,58 @@ public class MainIntegrationTest {
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             assertEquals(200, uploadResponse.statusCode());
             assertEquals("\"note.txt\"", uploadResponse.body());
+
+            // 4. Cross-tenant isolation (K2): a session authenticated on 'vu' must be rejected on 'root'
+            //    and must not be allowed to invoke global instance-admin actions even via 'vu'.
+            HttpResponse<String> vuLoginResponse = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/auth?login=schooladmin"))
+                            .header("X-Instance", "vu")
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"password\":\"admin\"}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, vuLoginResponse.statusCode());
+            String vuCookiePair = vuLoginResponse.headers().allValues("Set-Cookie").stream()
+                    .filter(c -> c.startsWith("JSESSIONID="))
+                    .findFirst()
+                    .orElseThrow()
+                    .split(";", 2)[0];
+
+            // Valid within its own 'vu' instance:
+            HttpResponse<String> vuUploadSameInstance = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/edit?upload=note.txt"))
+                            .header("Cookie", vuCookiePair)
+                            .header("X-Instance", "vu")
+                            .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                            .POST(HttpRequest.BodyPublishers.ofString(multipartBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, vuUploadSameInstance.statusCode());
+
+            // Rejected when switching header to 'root' with the 'vu' session cookie:
+            HttpResponse<String> vuUploadCrossTenant = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/edit?upload=note.txt"))
+                            .header("Cookie", vuCookiePair)
+                            .header("X-Instance", "root")
+                            .header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                            .POST(HttpRequest.BodyPublishers.ofString(multipartBody))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(401, vuUploadCrossTenant.statusCode());
+
+            // Rejected when a 'vu' admin tries to invoke global instance drop even with X-Instance: vu:
+            HttpResponse<String> vuDropAttempt = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/content?drop=other"))
+                            .header("Cookie", vuCookiePair)
+                            .header("X-Instance", "vu")
+                            .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(403, vuDropAttempt.statusCode());
         }
         finally {
             server.stop();
