@@ -28,4 +28,4 @@ deploy/config/
 # IDE and desktop environment files
 .vscode/
 .directory
-root-users.csv
+*-users.csv

@@ -71,14 +71,16 @@ jobs:
           cache: npm
           cache-dependency-path: snappy/package-lock.json
 
-      - name: Snappy – npm ci & Syntax-Check
+      - name: Snappy – npm ci, Syntax-Check & Security-Tests
         working-directory: snappy
         env:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: |
           npm ci --omit=dev
           node --check src/snap.js
+          node --check src/security.js
           node --check src/config.js
+          node test/security.test.js
 
   docker:
     name: Build & Push GHCR (${{ matrix.name }})

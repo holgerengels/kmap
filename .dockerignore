@@ -2,10 +2,11 @@
 # Configuration is mounted at runtime as /config (see deploy/docker-compose.yml).
 config/
 deploy/config/
+prod/
 **/kmap.properties
 **/serviceAccountKey.json
 snappy/src/config.json
-*-users.csv
+**/*-users.csv
 **/trustStore
 
 # Build output and dependencies

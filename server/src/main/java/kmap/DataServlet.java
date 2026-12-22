@@ -115,13 +115,14 @@ public class DataServlet
                 }
 
                 if (webpRequested && isSvg) {
-                    float width = 800f;
+                    float width = SvgRasterizer.DEFAULT_WIDTH;
                     String widthParam = req.getParameter("width");
                     if (widthParam != null) {
                         try {
                             width = Float.parseFloat(widthParam);
                         } catch (NumberFormatException ignored) {}
                     }
+                    width = SvgRasterizer.clampWidth(width);
                     sendSvgAsWebp(resp, dirs, width);
                 }
                 else {

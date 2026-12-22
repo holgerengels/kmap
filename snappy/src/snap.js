@@ -1,4 +1,11 @@
 const config = require('./config');
+const {
+    DEFAULT_WIDTH,
+    DEFAULT_HEIGHT,
+    clampDimension,
+    parseSnapPath,
+    resolveCacheLocation,
+} = require('./security');
 
 let puppeteer;
 try {
@@ -16,7 +23,7 @@ const { MongoClient } = require('mongodb');
 const host = config.host;
 const port = config.port;
 
-const mongoUri = process.env.MONGO_URI || config.mongo.uri || "mongodb://admin:password@localhost:27017";
+const mongoUri = process.env.MONGO_URI || config.mongo.uri || "mongodb://localhost:27017";
 const mongoDbName = process.env.MONGO_DB || config.mongo.db;
 const instance = process.env.INSTANCE || config.instance;
 
@@ -36,19 +43,22 @@ async function getDb() {
 async function runPrecacheJob() {
     console.log("Snappy background job");
 
-    const width = 800;
-    const height = 450;
+    const width = DEFAULT_WIDTH;
+    const height = DEFAULT_HEIGHT;
     const arr = await latest();
     let count = 0;
     for (const entry of arr) {
-        const path = entry[0];
+        const encodedParts = entry[0];
         const lastModified = entry[1];
-        const directory = config.path + width + "x" + height + "/" + path;
-        const file = directory + "/" + lastModified + ".png";
+        if (!Number.isInteger(lastModified) || lastModified <= 0) {
+            continue;
+        }
+        const canonicalPath = encodedParts.join("/");
+        const { directory, file } = resolveCacheLocation(config.path, width, height, encodedParts, lastModified);
 
         if (!(await exists(file))) {
-            console.log("Snappy precache " + path);
-            await generate(directory, path, file, width, height);
+            console.log("Snappy precache " + canonicalPath);
+            await generateSerialized(directory, canonicalPath, file, width, height);
 
             count++;
             if (count >= 10)
@@ -90,13 +100,56 @@ function scheduleNextPrecache() {
 scheduleNextPrecache();
 
 function determineWidth(url) {
-    const width = url.searchParams.get("width");
-    return width ? parseInt(width) : 800;
+    return clampDimension(url.searchParams.get("width"), DEFAULT_WIDTH);
 }
 
 function determineHeight(url) {
-    const height = url.searchParams.get("height");
-    return height ? parseInt(height) : 450;
+    return clampDimension(url.searchParams.get("height"), DEFAULT_HEIGHT);
+}
+
+const MAX_CONCURRENT_RENDERS = 3;
+let activeRenders = 0;
+const renderQueue = [];
+const inFlightFiles = new Map();
+
+function acquireRenderSlot() {
+    if (activeRenders < MAX_CONCURRENT_RENDERS) {
+        activeRenders++;
+        return Promise.resolve();
+    }
+    return new Promise(resolve => renderQueue.push(resolve));
+}
+
+function releaseRenderSlot() {
+    const next = renderQueue.shift();
+    if (next) {
+        next();
+    } else {
+        activeRenders--;
+    }
+}
+
+async function generateSerialized(directory, canonicalPath, file, width, height) {
+    const existing = inFlightFiles.get(file);
+    if (existing) {
+        return existing;
+    }
+    const promise = (async () => {
+        await acquireRenderSlot();
+        try {
+            if (!(await exists(file))) {
+                await generate(directory, canonicalPath, file, width, height);
+            }
+        } finally {
+            releaseRenderSlot();
+        }
+    })();
+    inFlightFiles.set(file, promise);
+    try {
+        await promise;
+    } finally {
+        inFlightFiles.delete(file);
+    }
 }
 
 (async () => {
@@ -121,34 +174,43 @@ function determineHeight(url) {
             let width = determineWidth(url);
             let height = determineHeight(url);
 
-            if (path.endsWith(".png"))
-                path = path.substr(0, path.length - 4);
+            const parsed = parseSnapPath(path);
+            if (!parsed.ok) {
+                res.statusCode = parsed.status;
+                res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+                res.end(parsed.message);
+                return;
+            }
 
-            path = path.substr("snappy/".length + 1);
-            console.log("Snappy snap " + path);
-
-            const parts = path.split("/").map(p => decodeURIComponent(p));
-            const directory = config.path + width + "x" + height + "/" + path;
+            const { parts, encodedParts, canonicalPath } = parsed;
+            console.log("Snappy snap " + canonicalPath);
 
             const lastModified = await modified(parts);
-            const file = directory + "/" + lastModified + ".png";
+            if (lastModified === null) {
+                res.statusCode = 404;
+                res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+                res.end('Not Found');
+                return;
+            }
+
+            const { directory, file } = resolveCacheLocation(config.path, width, height, encodedParts, lastModified);
 
             const cached = await exists(file);
             if (!cached) {
-                console.log("Snappy regenerate " + path);
-                await generate(directory, path, file, width, height);
+                console.log("Snappy regenerate " + canonicalPath);
+                await generateSerialized(directory, canonicalPath, file, width, height);
             }
             else {
-                console.log("Snappy load from cache " + path);
+                console.log("Snappy load from cache " + canonicalPath);
             }
-            let fileName = parts.pop();
+            let fileName = parts[2];
             await sendFile(res, file, fileName);
         }
         catch (err) {
-            console.log(err);
+            console.error(err);
             res.statusCode = 500;
-            res.setHeader('Content-Type', 'text/plain');
-            res.end(err.stack);
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+            res.end('Internal Server Error');
         }
     };
 
@@ -179,9 +241,20 @@ async function latest() {
 
         const map = new Map();
         for await (const doc of cursor) {
-            map.set(encodeURIComponent(doc.subject) + "/" + encodeURIComponent(doc.chapter) + "/" + encodeURIComponent(doc.topic), doc.modified);
+            if (!doc.subject || !doc.chapter || !doc.topic || !Number.isInteger(doc.modified) || doc.modified <= 0) {
+                continue;
+            }
+            const encodedParts = [
+                encodeURIComponent(doc.subject),
+                encodeURIComponent(doc.chapter),
+                encodeURIComponent(doc.topic),
+            ];
+            const key = encodedParts.join("/");
+            if (!map.has(key)) {
+                map.set(key, [encodedParts, doc.modified]);
+            }
         }
-        return [...map].sort((a, b) => b[1] - a[1]);
+        return [...map.values()].sort((a, b) => b[1] - a[1]);
     } catch (err) {
         console.log(err);
         return [];
@@ -195,10 +268,14 @@ async function modified(parts) {
             { instance, subject: parts[0], chapter: parts[1], topic: parts[2] },
             { projection: { modified: 1 } }
         );
-        return doc ? doc.modified : -1;
+        if (!doc) {
+            return null;
+        }
+        const ts = Number(doc.modified);
+        return Number.isFinite(ts) && ts > 0 ? Math.trunc(ts) : 0;
     } catch (err) {
-        console.log(err);
-        return -1;
+        console.error(err);
+        return null;
     }
 }
 
@@ -231,7 +308,8 @@ async function generate(directory, path, file, width, height) {
 async function sendFile(res, location, fileName) {
     const content = await fs.readFile(location);
     res.setHeader("Content-Type", "image/png");
-    res.setHeader("Content-Disposition", "attachment; filename=" + encodeURIComponent(fileName) + ".png");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", "attachment; filename=\"" + encodeURIComponent(fileName) + ".png\"");
     res.writeHead(200);
     res.end(content);
 }

@@ -1,8 +1,9 @@
 FROM node:22-alpine
 
-# Install Chromium, tini and required fonts for headless rendering on Alpine
+# Install Chromium, tini, su-exec and required fonts for headless rendering on Alpine
 RUN apk upgrade --no-cache && apk add --no-cache \
     tini \
+    su-exec \
     chromium \
     nss \
     freetype \
@@ -11,7 +12,8 @@ RUN apk upgrade --no-cache && apk add --no-cache \
     ttf-freefont
 
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
-    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser \
+    HOME=/home/node
 
 WORKDIR /app
 
@@ -21,8 +23,8 @@ RUN npm ci --omit=dev
 COPY snappy/ ./
 
 # Configuration is NOT part of the image, it is mounted at runtime as /config/config.json (section "snappy")
-RUN mkdir -p /opt/snappy/snaps
+RUN mkdir -p /opt/snappy/snaps /home/node && chown -R node:node /opt/snappy /app /home/node
 
 EXPOSE 8090
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "src/snap.js"]
+CMD ["sh", "-c", "if [ \"$(stat -c '%u' /opt/snappy/snaps 2>/dev/null)\" != \"1000\" ]; then chown -R node:node /opt/snappy/snaps 2>/dev/null || true; fi; exec su-exec node node src/snap.js"]
