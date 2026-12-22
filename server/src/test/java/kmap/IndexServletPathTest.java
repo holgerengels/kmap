@@ -93,4 +93,15 @@ public class IndexServletPathTest {
 
         assertNull(IndexServlet.loadFallbackIndex("/does/not/exist.html"));
     }
+
+    @Test
+    public void testEscapeHtmlPreventsMetaAndTitleBreakout() {
+        String untrusted = "Mathe\"><meta http-equiv=\"refresh\" content=\"0\">&'test'";
+        String escaped = IndexServlet.escapeHtml(untrusted);
+        assertFalse(escaped.contains("\""), "Double quotes must be escaped");
+        assertFalse(escaped.contains("<"), "Less-than must be escaped");
+        assertFalse(escaped.contains(">"), "Greater-than must be escaped");
+        assertFalse(escaped.contains("'"), "Single quotes must be escaped");
+        assertEquals("Mathe&quot;&gt;&lt;meta http-equiv=&quot;refresh&quot; content=&quot;0&quot;&gt;&amp;&#39;test&#39;", escaped);
+    }
 }

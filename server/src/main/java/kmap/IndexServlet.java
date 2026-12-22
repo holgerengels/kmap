@@ -347,41 +347,45 @@ public class IndexServlet extends JsonServlet {
             resp.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "Frontend index.html unavailable");
             return;
         }
-        string = string.replaceFirst("<title>[^<]*</title>", "<title>" + Matcher.quoteReplacement(title) + "</title>");
+        string = string.replaceFirst("<title>[^<]*</title>", "<title>" + Matcher.quoteReplacement(escapeHtml(title)) + "</title>");
         StringBuilder builder = new StringBuilder();
-        builder.append("<meta name=\"description\" content=\"").append(description).append("\">");
+        builder.append("<meta name=\"description\" content=\"").append(escapeHtml(description)).append("\">");
         if (author != null)
-            builder.append("<meta name=\"author\" content=\"").append(author).append("\">");
+            builder.append("<meta name=\"author\" content=\"").append(escapeHtml(author)).append("\">");
         if (keywords != null)
-            builder.append("<meta name=\"keywords\" content=\"").append(keywords).append("\">");
+            builder.append("<meta name=\"keywords\" content=\"").append(escapeHtml(keywords)).append("\">");
 
         builder.append(kcard ? "<meta name=\"og:type\" content=\"article\">" : "<meta name=\"og:type\" content=\"website\">");
         if (url != null) {
-            builder.append("<link rel=\"canonical\" href=\"").append(url).append("\">");
-            builder.append("<meta property=\"og:url\" content=\"").append(url).append("\">");
+            builder.append("<link rel=\"canonical\" href=\"").append(escapeHtml(url)).append("\">");
+            builder.append("<meta property=\"og:url\" content=\"").append(escapeHtml(url)).append("\">");
         }
-        builder.append("<meta property=\"og:title\" content=\"").append(title).append("\">");
-        builder.append("<meta property=\"og:description\" content=\"").append(description).append("\">");
-        builder.append("<meta property=\"og:image\" content=\"").append(image).append("\">");
+        builder.append("<meta property=\"og:title\" content=\"").append(escapeHtml(title)).append("\">");
+        builder.append("<meta property=\"og:description\" content=\"").append(escapeHtml(description)).append("\">");
+        builder.append("<meta property=\"og:image\" content=\"").append(escapeHtml(image)).append("\">");
 
         if (created != null)
-            builder.append("<meta name=\"article:pulished_time\" content=\"").append(created).append("\">");
+            builder.append("<meta name=\"article:pulished_time\" content=\"").append(escapeHtml(created)).append("\">");
         if (modified != null)
-            builder.append("<meta name=\"article:modified_time\" content=\"").append(modified).append("\">");
+            builder.append("<meta name=\"article:modified_time\" content=\"").append(escapeHtml(modified)).append("\">");
         if (section != null)
-            builder.append("<meta name=\"article:section\" content=\"").append(section).append("\">");
+            builder.append("<meta name=\"article:section\" content=\"").append(escapeHtml(section)).append("\">");
         if (keywords != null)
-            builder.append("<meta name=\"article:tag\" content=\"").append(keywords).append("\">");
+            builder.append("<meta name=\"article:tag\" content=\"").append(escapeHtml(keywords)).append("\">");
         if (author != null)
-            builder.append("<meta name=\"article:author\" content=\"").append(author).append("\">");
+            builder.append("<meta name=\"article:author\" content=\"").append(escapeHtml(author)).append("\">");
 
         if (embeddedTopic != null)
             builder.append("<script id=\"embedded-topic\" type=\"application/json\">").append(embeddedTopic.replace("</", "<\\/")).append("</script>");
 
-        string = string.replace("<meta gen=\"\">", builder);
-        string = string.replace("<meta jsonld=\"\">", jsonld != null
-                ? "<script id=\"ld\" type=\"application/ld+json\">" + jsonld + "</script><meta name=\"ld+generation\" content=\"server\">"
-                : "");
+        String metaTags = builder.toString();
+        string = string.replace("<meta gen=\"\">", metaTags);
+        string = string.replace("<meta gen>", metaTags);
+        String jsonldTags = jsonld != null
+                ? "<script id=\"ld\" type=\"application/ld+json\">" + jsonld.replace("</", "<\\/") + "</script><meta name=\"ld+generation\" content=\"server\">"
+                : "";
+        string = string.replace("<meta jsonld=\"\">", jsonldTags);
+        string = string.replace("<meta jsonld>", jsonldTags);
 
         if (text != null && !text.isEmpty()) {
             string = string.replace("<ogtext></ogtext>", text);
@@ -398,6 +402,10 @@ public class IndexServlet extends JsonServlet {
 
     static String escapeHtml(String s) {
         if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 }

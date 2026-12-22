@@ -6,9 +6,11 @@ try {
 } catch {
     puppeteer = require('puppeteer');
 }
+if (puppeteer && puppeteer.default) {
+    puppeteer = puppeteer.default;
+}
 const http = require("http");
 const fs = require("fs").promises;
-const schedule = require('node-schedule');
 const { MongoClient } = require('mongodb');
 
 const host = config.host;
@@ -31,7 +33,7 @@ async function getDb() {
     return db;
 }
 
-const job = schedule.scheduleJob('22 12,21 * * *', async function() {
+async function runPrecacheJob() {
     console.log("Snappy background job");
 
     const width = 800;
@@ -53,7 +55,39 @@ const job = schedule.scheduleJob('22 12,21 * * *', async function() {
                 break;
         }
     }
-});
+}
+
+let precacheTimer;
+let shuttingDown = false;
+function scheduleNextPrecache() {
+    if (shuttingDown) return;
+    const now = new Date();
+    const slots = [12, 21].map(hour => {
+        const candidate = new Date(now);
+        candidate.setHours(hour, 22, 0, 0);
+        if (candidate.getTime() <= now.getTime() + 1000) {
+            candidate.setDate(candidate.getDate() + 1);
+        }
+        return candidate;
+    });
+    const nextRun = slots.reduce((a, b) => (a < b ? a : b));
+    const delayMs = Math.max(1000, nextRun.getTime() - now.getTime());
+    precacheTimer = setTimeout(async () => {
+        try {
+            await runPrecacheJob();
+        } catch (err) {
+            console.log(err);
+        } finally {
+            if (!shuttingDown) {
+                scheduleNextPrecache();
+            }
+        }
+    }, delayMs);
+    if (typeof precacheTimer.unref === 'function') {
+        precacheTimer.unref();
+    }
+}
+scheduleNextPrecache();
 
 function determineWidth(url) {
     const width = url.searchParams.get("width");
@@ -127,6 +161,8 @@ function determineHeight(url) {
 
 const cleanupServer = async function() {
     console.log('Snappy is going down ..');
+    shuttingDown = true;
+    if (precacheTimer) clearTimeout(precacheTimer);
     if (server) await server.close();
     if (browser) await browser.close();
     await mongoClient.close();

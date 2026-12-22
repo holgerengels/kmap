@@ -192,10 +192,11 @@ public class TestsServlet
     }
 
     private void sendAttachment(HttpServletResponse resp, AttachmentInputStream attachment) {
-        String fileName = attachment.fileName;
+        String fileName = attachment.fileName != null ? attachment.fileName.replaceAll("[\"\\\\\\r\\n]", "_") : "attachment";
         String mimeType = attachment.mimeType != null ? attachment.mimeType : MimeTypes.guessType(fileName);
         resp.setContentType(mimeType);
         resp.setContentLength((int) attachment.contentLength);
+        resp.setHeader("X-Content-Type-Options", "nosniff");
         if (!"text/html".equals(mimeType))
             resp.setHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
         resp.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");

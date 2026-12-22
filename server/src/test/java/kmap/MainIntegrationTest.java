@@ -115,6 +115,17 @@ public class MainIntegrationTest {
             assertTrue(indexResponse.body().contains("<h1>Aufgaben zum Fach Mathematik</h1>"));
             assertTrue(indexResponse.body().contains("<kmap-main></kmap-main>"));
 
+            // 1b. IndexServlet escapes special HTML characters in URL path segments across <title> and <meta> (H1)
+            HttpResponse<String> escapedIndexResponse = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/index/test/Mathe%22%3E%3Cb%3EX%3C"))
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, escapedIndexResponse.statusCode());
+            assertFalse(escapedIndexResponse.body().contains("<b>X<"), "Unescaped HTML tags must never appear in IndexServlet output");
+            assertTrue(escapedIndexResponse.body().contains("og:title\" content=\"Aufgaben zum Fach Mathe&quot;&gt;&lt;b&gt;X&lt;\""));
+
             // 2. AuthServlet login sets HttpOnly + Secure session cookie
             HttpResponse<String> loginResponse = client.send(
                     HttpRequest.newBuilder()
