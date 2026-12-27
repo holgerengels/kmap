@@ -6,12 +6,14 @@ Die Modernisierung von Datenbank, Server-Laufzeit, Snappy-Service und Deployment
 
 | Bereich | Vorher | Jetzt |
 |---|---|---|
-| **Datenbank** | CouchDB | **MongoDB 7** (`mongodb-driver-sync 5.14.0`), `Storage.java` & `MongoAuthConnection.java` |
-| **Server-Laufzeit** | Externer Jetty 11 Container, WAR-Deployment | **Embedded Jetty 12.1.15** (`ee10`, Servlet 6.0), `kmap.Main` mit virtuellen Threads |
-| **Java & Build** | Java 21, `war` | **Java 25 (LTS)** (`eclipse-temurin:25-jre` `25.0.5.1+2`), dünnes `server.jar` + `lib/` |
+| **Datenbank** | CouchDB | **MongoDB 7** (`mongodb-driver-sync 5.17.0`), `Storage.java` & `MongoAuthConnection.java` |
+| **Server-Laufzeit** | Externer Jetty 11 Container, WAR-Deployment | **Embedded Jetty 12.1.16** (`ee10`, Servlet 6.0), `kmap.Main` mit virtuellen Threads |
+| **Java & Build** | Java 21, `war` | **Java 25 (LTS)** (`eclipse-temurin:25-jre`), dünnes `server.jar` + `lib/` |
 | **Abhängigkeiten** | `javax.json`, `javaee-web-api`, Apache `httpclient` 4.x, `jakarta.mail` | Bereinigt; durchgehend **Gson 2.15**, **Angus Mail 2.0.5**, **Jsoup 1.24**, **Batik 1.20**, **JUnit 6.1** |
-| **Concurrency & Security** | Globales `synchronized` auf Lese-Methoden, ungeschützte Dateipfade | Zustandslose Mongo-Reads parallelisiert, alle lokalen In-Memory-Caches (`PaedML`, `Linuxmuster`, `Authentication.getCSV`, `AuthConnection`, `Config`, `Instances`) synchronisiert; Path-Traversal-Schutz (`normalize` + `startsWith`); SLF4J in Hot-Paths |
-| **Snappy-Service** | `node:20-alpine`, `puppeteer ^10.1`, Precache-Pfad-Bug, Tab-Leak | **`node:22-alpine`**, **`puppeteer-core ^24.0`**, Precache-Pfad (`800x450/...`) & `page.close()`-Leak behoben, `/health`-Endpunkt |
+| **Concurrency & Security** | Globales `synchronized` auf Lese-Methoden, ungeschützte Dateipfade | Zustandslose Mongo-Reads parallelisiert, alle lokalen In-Memory-Caches synchronisiert; umfassendes Security-Hardening (AuthZ, SSRF-/XXE-/XSS-Schutz, Rate-Limiting, Security-Header, Non-Root-Container) |
+| **Frontend-Build (`client/`)** | Rollup 2, `@open-wc/*`, `@babel/*`, `@web/dev-server`, TypeScript 4.9 | **Vite 8** + **TypeScript 5.9** + **`vite-plugin-pwa` 2** (Workbox 7); statische Assets sauber unter `client/public/`, Build in < 1 s |
+| **HTML-Editor (`kmap-html-editor`)** | Basis-CM6 ohne Toolbar/Linter, 2,1 s Throttle (Datenverlust-/Cursor-Bug) | **CodeMirror 6.36+** (`0.10.1`) mit KMap-Schema, Snippets (`lazy:...`, Test-Felder), `inline:`/`link:`-Autocomplete, JSXGraph-JS-Highlighting (`type="none"`), Mathe-Highlighting & Linter, Auto-Formatter, Toolbar & Vollbildmodus |
+| **Snappy-Service** | `node:20-alpine`, `puppeteer ^10.1`, Precache-Pfad-Bug, Tab-Leak | **`node:22-alpine`**, **`puppeteer-core ^24.0`**, Precache-Pfad (`800x450/...`) & `page.close()`-Leak behoben, SSRF-/Auth-Härtung, `/health`-Endpunkt |
 | **Betrieb & Rollback** | Nur `:latest`, kein Healthcheck, alte CouchDB/Jetty11-Dateien im Repo | `/server/health` (`Main --healthcheck`) + Snappy-Healthcheck, versionierte Docker-Tags (`<YYYYMMDD>-<git-hash>` / `sha-<commit>`), `--pull` beim Build, Altdateien bereinigt |
 | **CI/CD & Updates** | Manueller Build & Push, nur CodeQL | GitHub Actions ([ci.yml](.github/workflows/ci.yml)) baut/testet Server, Frontend (`node:22-alpine`) & Snappy und pusht bei `master` sowie wöchentlich montags die GHCR-Images; [dependabot.yml](.github/dependabot.yml) + [dependabot-automerge.yml](.github/workflows/dependabot-automerge.yml) mergen grüne Minor-/Patch-Updates automatisch und publizieren neue Images |
 
@@ -19,19 +21,15 @@ Die Modernisierung von Datenbank, Server-Laufzeit, Snappy-Service und Deployment
 
 ## 2. Nächste Modernisierungsschritte (Offene Punkte)
 
-### 2.1 Frontend-Build & Client (`client/`)
-*Aufwand: ca. ½–1 Tag für Build-Pipeline · Risiko: mittel*
+### 2.1 Frontend & Editor (`client/`)
+*Aufwand: je nach Schritt ca. 2 Stunden bis 1 Tag · Risiko: gering bis mittel*
 
-Der Client-Code (Lit Web Components) ist solide, aber die Build-Toolchain stammt noch aus der Rollup-2-Ära:
+Nachdem die Build-Toolchain auf **Vite 8 + TypeScript 5.9** umgestellt ist, stehen für den Client folgende nächsten Ausbauschritte offen:
 
-- [ ] **Build-Pipeline von Rollup 2 + `@open-wc` auf Vite umstellen:**
-  - Aktuell nutzt [client/package.json](client/package.json) `rollup ^2.79`, `typescript ~4.9.5`, `@web/dev-server` und ~15 `@open-wc/*`- bzw. `@babel/*`-Pakete (viele davon deprecated).
-  - **Ziel:** Wechsel auf **Vite** + **TypeScript 5.x** + `vite-plugin-pwa` (Workbox).
-  - **Gewinn:** Dev-Server-Start und Production-Build in wenigen Sekunden, drastisch weniger `devDependencies`, native ES-Module und Standard-Support für TypeScript-Decorators in Lit.
 - [ ] **Lit 2.8 → Lit 3.x aktualisieren:**
   - `lit` 3.x ist nahezu 100 % abwärtskompatibel zu `lit` 2.8 (gleiche Imports `lit`, `lit/decorators.js`, `lit/directives/...`), bringt aber kleinere Bundles und bessere Performance.
 - [ ] *(Langfristig / nur bei Bedarf)* **`@material/mwc-*` (`0.27.0`):**
-  - Die Pre-1.0 Material Web Components (`@material/mwc-*`) werden von Google nicht mehr weiterentwickelt. Solange sie im Browser stabil laufen, besteht **kein** akuter Handlungsbedarf. Bei künftigen UI-Überarbeitungen können einzelne Komponenten schrittweise durch eigene schlanke Lit-Komponenten oder `@material/web` (`md-*`) ersetzt werden.
+  - Die Pre-1.0 Material Web Components (`@material/mwc-*`) werden von Google nicht mehr weiterentwickelt. Solange sie im Browser stabil laufen, besteht **kein** akuter Handlungsbedarf. Bei künftigen UI-Überarbeitungen können einzelne Komponenten schrittweise durch eigene schlanke Lit-Komponenten, Web Awesome oder `@material/web` (`md-*`) ersetzt werden.
 
 ---
 

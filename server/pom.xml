@@ -167,6 +167,34 @@
                             <value>${project.basedir}/../config/config.json</value>
                         </systemProperty>
                     </systemProperties>
+                    <executable>java</executable>
+                    <classpathScope>test</classpathScope>
+                    <async>true</async>
+                    <asyncDestroyOnShutdown>true</asyncDestroyOnShutdown>
+                    <arguments>
+                        <argument>-Dkmap.config=${project.basedir}/../config/config.json</argument>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>kmap.DevWatch</argument>
+                        <argument>${project.build.directory}/watcher.txt</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>com.fizzed</groupId>
+                <artifactId>fizzed-watcher-maven-plugin</artifactId>
+                <version>1.0.6</version>
+                <configuration>
+                    <touchFile>${project.build.directory}/watcher.txt</touchFile>
+                    <watches>
+                        <watch>
+                            <directory>src/main</directory>
+                        </watch>
+                    </watches>
+                    <goals>
+                        <goal>process-resources</goal>
+                        <goal>compile</goal>
+                    </goals>
                 </configuration>
             </plugin>
             <plugin>

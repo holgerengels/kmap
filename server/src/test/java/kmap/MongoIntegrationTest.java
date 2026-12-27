@@ -30,8 +30,8 @@ public class MongoIntegrationTest {
     @BeforeAll
     public static void setup() {
         Properties props = new Properties();
-        props.setProperty("mongo.host", "localhost");
-        props.setProperty("mongo.port", "27017");
+        props.setProperty("mongo.host", System.getenv().getOrDefault("MONGO_HOST", "localhost"));
+        props.setProperty("mongo.port", System.getenv().getOrDefault("MONGO_PORT", "27020"));
         props.setProperty("mongo.user", "admin");
         props.setProperty("mongo.password", "password");
         props.setProperty("mongo.db", "kmap");

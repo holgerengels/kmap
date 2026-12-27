@@ -35,6 +35,8 @@ export class KMapTestEditorEditDialog extends Connected {
   private _chapters: string[] = [];
   @state()
   private _topics: string[] = [];
+  @state()
+  private _linkTopics: string[] = [];
 
   @state()
   private _test?: Test = undefined;
@@ -99,14 +101,14 @@ export class KMapTestEditorEditDialog extends Connected {
 
   @query('#editDialog')
   private _editDialog: Dialog;
-  //@query('#question')
-  //private _questionEditor: KmapHtmlEditor;
+  @query('#question')
+  private _questionEditor: KmapHtmlEditor;
   @query('#answer')
   private _answerEditor: KmapHtmlEditor;
-  //@query('#hint')
-  //private _hintEditor: KmapHtmlEditor;
-  //@query('#solution')
-  //private _solutionEditor: KmapHtmlEditor;
+  @query('#hint')
+  private _hintEditor: KmapHtmlEditor;
+  @query('#solution')
+  private _solutionEditor: KmapHtmlEditor;
   @query('#tabBar')
   private _tabBar: TabBar;
 
@@ -145,6 +147,19 @@ export class KMapTestEditorEditDialog extends Connected {
         this._topics = [... new Set(this._allTopics.filter(s => s.split(".")[0] === this._chapter).map(s => s.split(".")[1]))].sort();
       else
         this._topics = [];
+    }
+
+    if (changedProperties.has("_allTopics") || changedProperties.has("_subject") || changedProperties.has("_test")) {
+      const subject = this._subject || this._test?.subject;
+      if (this._allTopics && subject) {
+        const chapters = [...new Set(this._allTopics.map(s => `${subject}/${s.split('.')[0]}`))];
+        const topics = this._allTopics
+          .filter(s => !s.endsWith('._'))
+          .map(s => `${subject}/${s.replace('.', '/')}`);
+        this._linkTopics = [...chapters, ...topics].sort();
+      } else {
+        this._linkTopics = [];
+      }
     }
 
     if (changedProperties.has('_test') && this._test) {
@@ -211,6 +226,10 @@ export class KMapTestEditorEditDialog extends Connected {
   }
 
   async _save() {
+    (this._questionEditor as any)?.flush?.();
+    (this._answerEditor as any)?.flush?.();
+    (this._hintEditor as any)?.flush?.();
+    (this._solutionEditor as any)?.flush?.();
     this._editDialog.close();
     if (!this._test)
       return;
@@ -279,7 +298,7 @@ export class KMapTestEditorEditDialog extends Connected {
   }
 
   _captureKeys(e) {
-    if (!e.metaKey && (e.key === "Enter" || e.key === 'Esc'))
+    if (!e.metaKey && (e.key === "Enter" || e.key === 'Escape' || e.key === 'Esc'))
       e.cancelBubble = true;
     else if (e.key === "p" && e.altKey === true) {
       if (!this._wide)
@@ -472,10 +491,10 @@ export class KMapTestEditorEditDialog extends Connected {
       <div class="qna" style="${styleMap(styles)}" ?hidden="${!this._qnaVisible}">
         <validating-form @keydown="${this._captureKeys}" @validity="${e => this._contentValid = e.target.valid}">
           <div class="scrollcontainer">
-            <kmap-html-editor id="question" placeholder="Frage" .value=${this._question} @change="${e => this._question = e.detail.value}"></kmap-html-editor>
+            <kmap-html-editor id="question" mode="test-question" placeholder="Frage" .attachments=${this._attachments} .topics=${this._linkTopics} .value=${this._question} @change="${e => this._question = e.detail.value}"></kmap-html-editor>
           </div>
           <div class="scrollcontainer">
-            <kmap-html-editor id="answer" placeholder="Antwort" .value=${this._answer} @change="${e => this._answer = e.detail.value}"></kmap-html-editor>
+            <kmap-html-editor id="answer" mode="test-answer" placeholder="Antwort" .attachments=${this._attachments} .topics=${this._linkTopics} .value=${this._answer} @change="${e => this._answer = e.detail.value}"></kmap-html-editor>
           </div>
           <div class="field values">
             <label secondary>Werte (Checkboxen: true/false, Dezimalzahlen mit Punkt statt Komma)</label><br/>
@@ -494,10 +513,10 @@ export class KMapTestEditorEditDialog extends Connected {
       <div class="hns" ?hidden="${!this._hnsVisible}">
         <validating-form @keydown="${this._captureKeys}" @validity="${e => this._contentValid = e.target.valid}">
           <div class="scrollcontainer">
-            <kmap-html-editor id="hint" placeholder="Tipp" .value=${this._hint} @change="${e => this._hint = e.detail.value}"></kmap-html-editor>
+            <kmap-html-editor id="hint" mode="test-hint" placeholder="Tipp" .attachments=${this._attachments} .topics=${this._linkTopics} .value=${this._hint} @change="${e => this._hint = e.detail.value}"></kmap-html-editor>
           </div>
           <div class="scrollcontainer">
-            <kmap-html-editor id="solution" placeholder="Lösung" .value=${this._solution} @change="${e => this._solution = e.detail.value}"></kmap-html-editor>
+            <kmap-html-editor id="solution" mode="test-solution" placeholder="Lösung" .attachments=${this._attachments} .topics=${this._linkTopics} .value=${this._solution} @change="${e => this._solution = e.detail.value}"></kmap-html-editor>
           </div>
         </validating-form>
 

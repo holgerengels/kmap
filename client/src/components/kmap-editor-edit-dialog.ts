@@ -34,6 +34,10 @@ import {styleMap} from "lit/directives/style-map.js";
 export class KMapEditorEditDialog extends Connected {
   @state()
   private _instance: string = '';
+  @state()
+  private _allTopics?: string[] = undefined;
+  @state()
+  private _linkTopics: string[] = [];
 
   @state()
   private _card?: Card = undefined;
@@ -135,6 +139,7 @@ export class KMapEditorEditDialog extends Connected {
     return {
       _wide: state.shell.wide,
       _instance: state.app.instance,
+      _allTopics: state.maps.allTopics,
       _card: state.maps.editAction?.action === "edit" ? state.maps.editAction.card : undefined,
       _uploads: state.uploads.uploads,
     };
@@ -148,6 +153,19 @@ export class KMapEditorEditDialog extends Connected {
   }
 
   updated(changedProperties) {
+    if ((changedProperties.has('_allTopics') || changedProperties.has('_card')) && this._card) {
+      const subject = this._card.subject;
+      if (this._allTopics && subject) {
+        const chapters = [...new Set(this._allTopics.map(s => `${subject}/${s.split('.')[0]}`))];
+        const topics = this._allTopics
+          .filter(s => !s.endsWith('._'))
+          .map(s => `${subject}/${s.replace('.', '/')}`);
+        this._linkTopics = [...chapters, ...topics].sort();
+      } else {
+        this._linkTopics = [];
+      }
+    }
+
     if (changedProperties.has('_card') && this._card !== undefined) {
       this._navigateAfterSave = store.state.maps.subject !== this._card.subject || store.state.maps.chapter !== this._card.chapter
         ? "/app/browser/" + this._card.subject + "/" + this._card.chapter
@@ -206,6 +224,7 @@ export class KMapEditorEditDialog extends Connected {
   }
 
   async _save() {
+    (this._descriptionEditor as any)?.flush?.();
     this._editDialog.close();
     if (!this._card)
       return;
@@ -311,7 +330,7 @@ export class KMapEditorEditDialog extends Connected {
   }
 
   _captureKeys(e) {
-    if (!e.metaKey && (e.key === "Enter" || e.key === 'Esc'))
+    if (!e.metaKey && (e.key === "Enter" || e.key === 'Escape' || e.key === 'Esc'))
       e.cancelBubble = true;
     else if (e.key === "p" && e.altKey === true) {
       if (!this._wide)
@@ -504,7 +523,7 @@ export class KMapEditorEditDialog extends Connected {
                         ?required=${this._summary} fullwidth rows="1" .value=${this._meta}
                         @keyup="${this._setMeta}"></mwc-textarea>
           <div class="scrollcontainer">
-            <kmap-html-editor id="description" placeholder="Inhalt" .value=${this._description} @change="${e => this._description = e.detail.value}"></kmap-html-editor>
+            <kmap-html-editor id="description" mode="card" placeholder="Inhalt" .attachments=${this._attachments} .topics=${this._linkTopics} .value=${this._description} @change="${e => this._description = e.detail.value}"></kmap-html-editor>
           </div>
         </validating-form>
       </div>
