@@ -50,7 +50,7 @@
     "kmap-solve-tree": "^0.9.17",
     "kmap-solvee": "^0.9.22",
     "kmap-term-tree": "^1.0.2",
-    "lit": "^2.8.0",
+    "lit": "^3.3.3",
     "pwa-helper-components": "^0.2.10",
     "pwa-helpers": "^0.9.1",
     "reselect": "^5.4.0",
