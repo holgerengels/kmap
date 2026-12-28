@@ -12,11 +12,16 @@ import com.mongodb.client.MongoDatabase;
 import org.bson.Document;
 import org.bson.json.JsonMode;
 import org.bson.json.JsonWriterSettings;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
 public class MongoConnection {
+    private static final Logger LOG = LoggerFactory.getLogger(MongoConnection.class);
     private static volatile MongoClient mongoClient;
     private final Properties properties;
     private final String dbName;
@@ -45,10 +50,12 @@ public class MongoConnection {
                             host = getProperty("mongo.host", "localhost");
                         }
                         int port = Integer.parseInt(getProperty("mongo.port", "27017"));
-                        String user = getProperty("mongo.user", "admin");
-                        String pass = getProperty("mongo.password", "password");
-                        if (user != null && pass != null && !user.isEmpty()) {
-                            uri = "mongodb://" + user + ":" + pass + "@" + host + ":" + port + "/?authSource=admin";
+                        String user = getProperty("mongo.user", null);
+                        String pass = getProperty("mongo.password", null);
+                        if (user != null && !user.trim().isEmpty() && pass != null && !pass.isEmpty()) {
+                            String encUser = URLEncoder.encode(user.trim(), StandardCharsets.UTF_8).replace("+", "%20");
+                            String encPass = URLEncoder.encode(pass, StandardCharsets.UTF_8).replace("+", "%20");
+                            uri = "mongodb://" + encUser + ":" + encPass + "@" + host + ":" + port + "/?authSource=admin";
                         } else {
                             uri = "mongodb://" + host + ":" + port;
                         }
@@ -63,7 +70,7 @@ public class MongoConnection {
                             .build();
 
                     mongoClient = MongoClients.create(settings);
-                    System.out.println("MongoConnection initialized for " + uri + " (db: " + dbName + ")");
+                    LOG.info("MongoConnection initialized for {} (db: {})", maskMongoUri(uri), dbName);
                 }
             }
         }
@@ -94,6 +101,23 @@ public class MongoConnection {
     public static Document toDocument(JsonObject obj) {
         if (obj == null) return null;
         return Document.parse(obj.toString());
+    }
+
+    static String maskMongoUri(String uri) {
+        if (uri == null) return "";
+        int schemeEnd = uri.indexOf("://");
+        if (schemeEnd < 0) return uri;
+        int authStart = schemeEnd + 3;
+        int slash = uri.indexOf('/', authStart);
+        int query = uri.indexOf('?', authStart);
+        int authEnd = (slash >= 0 && query >= 0) ? Math.min(slash, query)
+                : (slash >= 0 ? slash : (query >= 0 ? query : uri.length()));
+        String authority = uri.substring(authStart, authEnd);
+        int at = authority.lastIndexOf('@');
+        if (at < 0) return uri;
+        int colon = authority.indexOf(':');
+        if (colon < 0 || colon > at) return uri;
+        return uri.substring(0, authStart + colon + 1) + "***" + uri.substring(authStart + at);
     }
 
     private String getProperty(String key, String def) {

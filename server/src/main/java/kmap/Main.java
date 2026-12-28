@@ -4,6 +4,7 @@ import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.http.HttpServlet;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee10.servlet.ServletHolder;
+import org.eclipse.jetty.http.HttpCookie;
 import org.eclipse.jetty.server.ForwardedRequestCustomizer;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.HttpConnectionFactory;
@@ -72,6 +73,7 @@ public class Main {
         ctx.setMaxFormContentSize(200_000_000);
         ctx.getSessionHandler().getSessionCookieConfig().setHttpOnly(true);
         ctx.getSessionHandler().getSessionCookieConfig().setSecure(true);
+        ctx.getSessionHandler().setSameSite(HttpCookie.SameSite.LAX);
 
         add(ctx, EditServlet.class,           true,  "/edit");
         add(ctx, ContentManagerServlet.class, true,  "/content");
@@ -86,7 +88,6 @@ public class Main {
         add(ctx, EduTagsServlet.class,        false, "/edutags/*");
         add(ctx, SitemapServlet.class,        false, "/sitemap/*");
         add(ctx, SEOServlet.class,            false, "/seo/*");
-        add(ctx, SearchServlet.class,         false, "/search/*");
         add(ctx, AuthServlet.class,           false, "/auth");
         add(ctx, AIConnectorServlet.class,    false, "/aiconnector/*");
         add(ctx, HealthServlet.class,         false, "/health");

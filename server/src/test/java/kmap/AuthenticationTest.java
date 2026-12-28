@@ -149,4 +149,41 @@ public class AuthenticationTest {
         sessionB.clearAndDeleteFiles();
         assertFalse(Files.exists(tmpB1));
     }
+
+    @Test
+    public void masksMongoUriAndValidatesPasswordsAndRateLimits() {
+        // M1: Mongo URI password masking
+        assertEquals("mongodb://admin:***@localhost:27017/?authSource=admin",
+                MongoConnection.maskMongoUri("mongodb://admin:s3cr3t!@localhost:27017/?authSource=admin"));
+        assertEquals("mongodb+srv://kmap:***@cluster.example.net/kmap",
+                MongoConnection.maskMongoUri("mongodb+srv://kmap:p@ss:w0rd@cluster.example.net/kmap"));
+        assertEquals("mongodb://localhost:27017",
+                MongoConnection.maskMongoUri("mongodb://localhost:27017"));
+
+        // M6: Password length validation (8..72 UTF-8 bytes)
+        assertNotNull(AuthServlet.validateNewPassword(null));
+        assertNotNull(AuthServlet.validateNewPassword("short7!"));
+        assertNull(AuthServlet.validateNewPassword("ValidPass123!"));
+        assertNull(AuthServlet.validateNewPassword("a".repeat(72)));
+        assertNotNull(AuthServlet.validateNewPassword("a".repeat(73)));
+        // Multi-byte UTF-8 exceeding 72 bytes even if char count <= 72
+        assertNotNull(AuthServlet.validateNewPassword("ä".repeat(37)));
+
+        // M6 / M4: RateLimiter fixed window and reset
+        long[] now = {1_000_000L};
+        RateLimiter limiter = new RateLimiter(3, 60_000L, () -> now[0]);
+        assertFalse(limiter.isRateLimited("203.0.113.10"));
+        assertTrue(limiter.tryAcquire("203.0.113.10"));
+        assertTrue(limiter.tryAcquire("203.0.113.10"));
+        assertFalse(limiter.isRateLimited("203.0.113.10"));
+        assertTrue(limiter.tryAcquire("203.0.113.10"));
+        assertTrue(limiter.isRateLimited("203.0.113.10"));
+        assertFalse(limiter.tryAcquire("203.0.113.10"));
+        assertTrue(limiter.tryAcquire("203.0.113.11"), "Other IPs must not be affected");
+
+        // Window expiry resets counter
+        now[0] += 60_001L;
+        assertFalse(limiter.isRateLimited("203.0.113.10"));
+        assertTrue(limiter.tryAcquire("203.0.113.10"));
+    }
 }

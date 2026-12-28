@@ -10,6 +10,10 @@ import static java.util.Collections.EMPTY_LIST;
 public abstract class AuthConnection {
     private static Map<String, AuthConnection> INSTANCES = new HashMap<>();
 
+    static synchronized void reset() {
+        INSTANCES.clear();
+    }
+
     /**
      * Escapes an untrusted value for safe inclusion in an RFC 4515 LDAP search filter.
      */

@@ -30,10 +30,10 @@ public class ExtendedTrustManager
                     }
                 }
 
-                FileInputStream myKeys = new FileInputStream(properties.getProperty("auth.trustStore"));
                 KeyStore myTrustStore = KeyStore.getInstance(KeyStore.getDefaultType());
-                myTrustStore.load(myKeys, properties.getProperty("auth.trustStorePassword").toCharArray());
-                myKeys.close();
+                try (FileInputStream myKeys = new FileInputStream(properties.getProperty("auth.trustStore"))) {
+                    myTrustStore.load(myKeys, properties.getProperty("auth.trustStorePassword").toCharArray());
+                }
 
                 tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
                 tmf.init(myTrustStore);

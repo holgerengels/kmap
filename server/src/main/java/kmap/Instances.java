@@ -23,6 +23,10 @@ public class Instances extends Server {
         return INSTANCE;
     }
 
+    static synchronized void reset() {
+        INSTANCE = null;
+    }
+
     Instances(Properties properties) {
         super(properties);
         connection = new MongoConnection(properties);

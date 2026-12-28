@@ -16,6 +16,9 @@ import java.io.InputStreamReader;
 import java.util.*;
 
 public class Authentication {
+    private static final int MAX_AUTH_BODY_BYTES = 16 * 1024;
+    static final RateLimiter LOGIN_FAILURE_LIMITER = new RateLimiter(20, 60_000L);
+
     private Properties properties;
     private Map<String, Map<String, Account>> csvs = new HashMap<>();
 
@@ -73,13 +76,20 @@ public class Authentication {
         String logout = request.getParameter("logout");
         if (login != null) {
             if ("POST".equals(request.getMethod())) {
-                String json = IOUtils.toString(new InputStreamReader(request.getInputStream(), StandardCharsets.UTF_8));
-                Gson gson = new GsonBuilder().create();
-                JsonObject object = gson.fromJson(json, JsonObject.class);
-                String password = object.getAsJsonPrimitive("password").getAsString();
-                String instance = currentInstance();
-                System.out.println("login = " + login + " (" + instance + ")");
+                String clientIp = request.getRemoteAddr();
+                if (LOGIN_FAILURE_LIMITER.isRateLimited(clientIp)) {
+                    JsonServlet.sendError(request, response, 429, "Zu viele fehlgeschlagene Anmeldeversuche. Bitte warte eine Minute.");
+                    return false;
+                }
                 try {
+                    String json = JsonServlet.readBoundedBody(request, MAX_AUTH_BODY_BYTES);
+                    Gson gson = new GsonBuilder().create();
+                    JsonObject object = gson.fromJson(json, JsonObject.class);
+                    String password = object != null && object.has("password") && object.get("password").isJsonPrimitive()
+                            ? object.getAsJsonPrimitive("password").getAsString()
+                            : null;
+                    String instance = currentInstance();
+                    System.out.println("login = " + login + " (" + instance + ")");
                     Set<String> roles = authenticate(login, password);
                     if (roles != null) {
                         HttpSession session = request.getSession();
@@ -94,12 +104,16 @@ public class Authentication {
                         session.setAttribute("instance", instance);
                         writeRoles(request, response, roles);
                     }
-                    else
+                    else {
+                        LOGIN_FAILURE_LIMITER.tryAcquire(clientIp);
                         JsonServlet.sendError(request, response, HttpServletResponse.SC_NOT_ACCEPTABLE, "invalid credentials");
+                    }
+                }
+                catch (JsonServlet.PayloadTooLargeException e) {
+                    JsonServlet.sendError(request, response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "Payload too large");
                 }
                 catch (Exception e) {
-                    e.printStackTrace();
-                    JsonServlet.sendError(request, response, HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+                    JsonServlet.sendError(request, response, e);
                 }
             }
             else

@@ -123,11 +123,14 @@ public class EduTagsServlet extends JsonServlet {
         }
     }
 
+    private static final int MAX_FEED_COUNT = 1000;
+
     private Integer extractCount(HttpServletRequest req) {
         String count = req.getParameter("count");
         if (count == null)
             return null;
-        return "*".equals(count) ? Integer.MAX_VALUE : Integer.parseInt(count);
+        int parsed = "*".equals(count) ? MAX_FEED_COUNT : Integer.parseInt(count);
+        return Math.clamp(parsed, 1, MAX_FEED_COUNT);
     }
 
     private String extractSubject(HttpServletRequest req) {

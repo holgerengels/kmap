@@ -9,7 +9,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.Part;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
 public class JsonServlet extends HttpServlet {
@@ -53,17 +56,47 @@ public class JsonServlet extends HttpServlet {
     }
 
     static void sendError(HttpServletRequest req, HttpServletResponse resp, Exception e) {
+        LOG.error("Internal server error on {} {}", req.getMethod(), req.getRequestURI(), e);
+        if (resp.isCommitted()) {
+            return;
+        }
         newSessionHeader(req, resp);
         corsHeaders(req, resp);
-        resp.setStatus(500);
+        resp.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         resp.setContentType("text/plain");
         resp.setCharacterEncoding("utf-8");
         try {
-            resp.getWriter().print(e.getMessage());
+            resp.getWriter().print("Internal server error");
         }
         catch (IOException ex) {
-            ex.printStackTrace();
+            LOG.debug("Failed writing 500 response", ex);
         }
+    }
+
+    static class PayloadTooLargeException extends IOException {
+        PayloadTooLargeException(int maxBytes) {
+            super("Payload exceeds limit of " + maxBytes + " bytes");
+        }
+    }
+
+    static String readBoundedBody(HttpServletRequest req, int maxBytes) throws IOException {
+        int contentLength = req.getContentLength();
+        if (contentLength > maxBytes) {
+            throw new PayloadTooLargeException(maxBytes);
+        }
+        InputStream in = req.getInputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(Math.max(contentLength, 256), maxBytes));
+        byte[] buf = new byte[4096];
+        int total = 0;
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            total += n;
+            if (total > maxBytes) {
+                throw new PayloadTooLargeException(maxBytes);
+            }
+            out.write(buf, 0, n);
+        }
+        return out.toString(StandardCharsets.UTF_8);
     }
 
     static void sendError(HttpServletRequest req, HttpServletResponse resp, int status, String message) {

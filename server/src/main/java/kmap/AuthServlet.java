@@ -17,6 +17,14 @@ import java.util.Set;
  * Replaces the login/logout functionality previously in StateServlet.
  */
 public class AuthServlet extends JsonServlet {
+    private static final int MAX_AUTH_BODY_BYTES = 16 * 1024;
+    static final int MIN_PASSWORD_LENGTH = 8;
+    static final int MAX_PASSWORD_BYTES = 72;
+
+    static final RateLimiter REGISTER_RATE_LIMITER = new RateLimiter(10, 600_000L);
+    static final RateLimiter RESET_RATE_LIMITER = new RateLimiter(5, 600_000L);
+    static final RateLimiter CONFIRM_RATE_LIMITER = new RateLimiter(10, 600_000L);
+
     private MailService mailService;
 
     @Override
@@ -90,11 +98,13 @@ public class AuthServlet extends JsonServlet {
                 sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "unknown auth request");
             }
         }
+        catch (PayloadTooLargeException e) {
+            sendError(req, resp, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "Payload too large");
+        }
         catch (Authentication.AuthException e) {
             sendError(req, resp, HttpServletResponse.SC_FORBIDDEN, e.getMissingRole());
         }
         catch (Exception e) {
-            e.printStackTrace();
             sendError(req, resp, e);
         }
         finally {
@@ -115,11 +125,13 @@ public class AuthServlet extends JsonServlet {
                 sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "unknown auth request");
             }
         }
+        catch (PayloadTooLargeException e) {
+            sendError(req, resp, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, "Payload too large");
+        }
         catch (Authentication.AuthException e) {
             sendError(req, resp, HttpServletResponse.SC_FORBIDDEN, e.getMissingRole());
         }
         catch (Exception e) {
-            e.printStackTrace();
             sendError(req, resp, e);
         }
         finally {
@@ -135,14 +147,23 @@ public class AuthServlet extends JsonServlet {
         return null;
     }
 
+    static String validateNewPassword(String password) {
+        if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
+            return "Das Passwort muss mindestens " + MIN_PASSWORD_LENGTH + " Zeichen lang sein";
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            return "Das Passwort darf maximal " + MAX_PASSWORD_BYTES + " Zeichen (Bytes) lang sein";
+        }
+        return null;
+    }
+
     private void handleRegister(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        MongoAuthConnection mongoAuth = getMongoAuthConnection();
-        if (mongoAuth == null) {
-            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Registration ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
+        if (!REGISTER_RATE_LIMITER.tryAcquire(req.getRemoteAddr())) {
+            sendError(req, resp, 429, "Zu viele Registrierungsversuche. Bitte warte einige Minuten.");
             return;
         }
 
-        String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
+        String json = readBoundedBody(req, MAX_AUTH_BODY_BYTES);
         JsonObject object = new Gson().fromJson(json, JsonObject.class);
         String userid = JSON.string(object, "userid");
         String email = JSON.string(object, "email");
@@ -151,6 +172,17 @@ public class AuthServlet extends JsonServlet {
 
         if (userid == null || email == null || password == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "userid, email und password sind erforderlich");
+            return;
+        }
+        String pwError = validateNewPassword(password);
+        if (pwError != null) {
+            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, pwError);
+            return;
+        }
+
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
+            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Registration ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
 
@@ -165,13 +197,18 @@ public class AuthServlet extends JsonServlet {
     }
 
     private void handleResetPassword(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        if (!RESET_RATE_LIMITER.tryAcquire(req.getRemoteAddr())) {
+            sendError(req, resp, 429, "Zu viele Anfragen zum Zur\u00fccksetzen des Passworts. Bitte warte einige Minuten.");
+            return;
+        }
+
         MongoAuthConnection mongoAuth = getMongoAuthConnection();
         if (mongoAuth == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Passwort-Reset ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
 
-        String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
+        String json = readBoundedBody(req, MAX_AUTH_BODY_BYTES);
         JsonObject object = new Gson().fromJson(json, JsonObject.class);
         String email = JSON.string(object, "email");
 
@@ -189,19 +226,29 @@ public class AuthServlet extends JsonServlet {
     }
 
     private void handleResetPasswordConfirm(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        MongoAuthConnection mongoAuth = getMongoAuthConnection();
-        if (mongoAuth == null) {
-            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Passwort-Reset ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
+        if (!CONFIRM_RATE_LIMITER.tryAcquire(req.getRemoteAddr())) {
+            sendError(req, resp, 429, "Zu viele Versuche. Bitte warte einige Minuten.");
             return;
         }
 
-        String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
+        String json = readBoundedBody(req, MAX_AUTH_BODY_BYTES);
         JsonObject object = new Gson().fromJson(json, JsonObject.class);
         String token = JSON.string(object, "token");
         String newPassword = JSON.string(object, "password");
 
         if (token == null || newPassword == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "token und password sind erforderlich");
+            return;
+        }
+        String pwError = validateNewPassword(newPassword);
+        if (pwError != null) {
+            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, pwError);
+            return;
+        }
+
+        MongoAuthConnection mongoAuth = getMongoAuthConnection();
+        if (mongoAuth == null) {
+            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "Passwort-Reset ist f\u00fcr diese Instanz nicht verf\u00fcgbar");
             return;
         }
 
@@ -222,13 +269,18 @@ public class AuthServlet extends JsonServlet {
         }
 
         String userid = (String) req.getSession().getAttribute("user");
-        String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
+        String json = readBoundedBody(req, MAX_AUTH_BODY_BYTES);
         JsonObject object = new Gson().fromJson(json, JsonObject.class);
         String oldPassword = JSON.string(object, "oldPassword");
         String newPassword = JSON.string(object, "newPassword");
 
         if (oldPassword == null || newPassword == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "oldPassword und newPassword sind erforderlich");
+            return;
+        }
+        String pwError = validateNewPassword(newPassword);
+        if (pwError != null) {
+            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, pwError);
             return;
         }
 
@@ -296,7 +348,7 @@ public class AuthServlet extends JsonServlet {
             return;
         }
 
-        String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
+        String json = readBoundedBody(req, MAX_AUTH_BODY_BYTES);
         JsonObject object = new Gson().fromJson(json, JsonObject.class);
         String userid = JSON.string(object, "userid");
         String email = JSON.string(object, "email");
@@ -305,6 +357,11 @@ public class AuthServlet extends JsonServlet {
 
         if (userid == null || password == null) {
             sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, "userid und password sind erforderlich");
+            return;
+        }
+        String pwError = validateNewPassword(password);
+        if (pwError != null) {
+            sendError(req, resp, HttpServletResponse.SC_BAD_REQUEST, pwError);
             return;
         }
 
@@ -329,7 +386,7 @@ public class AuthServlet extends JsonServlet {
             return;
         }
 
-        String json = IOUtils.toString(new InputStreamReader(req.getInputStream(), StandardCharsets.UTF_8));
+        String json = readBoundedBody(req, MAX_AUTH_BODY_BYTES);
         JsonObject object = new Gson().fromJson(json, JsonObject.class);
         String email = JSON.string(object, "email");
         String displayName = JSON.string(object, "displayName");

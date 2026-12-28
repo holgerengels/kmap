@@ -29,7 +29,13 @@ public class MainIntegrationTest {
         else
             System.setProperty(Config.SYSTEM_PROPERTY, previousConfigProperty);
         Config.reset();
+        Instances.reset();
+        AuthConnection.reset();
         MongoConnection.close();
+        Authentication.LOGIN_FAILURE_LIMITER.clear();
+        AuthServlet.REGISTER_RATE_LIMITER.clear();
+        AuthServlet.RESET_RATE_LIMITER.clear();
+        AuthServlet.CONFIRM_RATE_LIMITER.clear();
     }
 
     @Test
@@ -147,6 +153,7 @@ public class MainIntegrationTest {
             String lowerCookie = sessionCookieHeader.toLowerCase();
             assertTrue(lowerCookie.contains("httponly"), "Session cookie must be HttpOnly: " + sessionCookieHeader);
             assertTrue(lowerCookie.contains("secure"), "Session cookie must be Secure: " + sessionCookieHeader);
+            assertTrue(lowerCookie.contains("samesite=lax"), "Session cookie must have SameSite=Lax: " + sessionCookieHeader);
             String cookiePair = sessionCookieHeader.split(";", 2)[0];
 
             // 3. EditServlet multipart upload using authenticated session
@@ -257,7 +264,7 @@ public class MainIntegrationTest {
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             assertEquals(403, idorTimelines.statusCode());
 
-            // 6.TestsServlet upload works for teacher session and cleans up on logout (H5)
+            // 6. TestsServlet upload works for teacher session and cleans up on logout (H5)
             HttpResponse<String> testUploadResponse = client.send(
                     HttpRequest.newBuilder()
                             .uri(URI.create("http://localhost:" + port + "/server/tests?upload=note.txt"))
@@ -268,6 +275,41 @@ public class MainIntegrationTest {
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             assertEquals(200, testUploadResponse.statusCode());
             assertEquals("\"note.txt\"", testUploadResponse.body());
+
+            // 7. SearchServlet removed (M5), FeedbackServlet auth + payload limit (M4), Password policy (M6)
+            HttpResponse<String> removedSearch = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/search/Mathematik?search=test"))
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(404, removedSearch.statusCode(), "Unused SearchServlet must not be mounted");
+
+            HttpResponse<String> unauthFeedbackLoad = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/feedback?load=all"))
+                            .GET()
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(401, unauthFeedbackLoad.statusCode(), "Unauthenticated feedback load must return 401");
+
+            HttpResponse<String> oversizedBug = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/feedback?bug=test"))
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"text\":\"" + "x".repeat(20_000) + "\"}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(413, oversizedBug.statusCode(), "Oversized bug report must return 413");
+
+            HttpResponse<String> shortPasswordRegister = client.send(
+                    HttpRequest.newBuilder()
+                            .uri(URI.create("http://localhost:" + port + "/server/auth?register=true"))
+                            .header("Content-Type", "application/json")
+                            .POST(HttpRequest.BodyPublishers.ofString("{\"userid\":\"u1\",\"email\":\"u1@example.com\",\"password\":\"short\"}"))
+                            .build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(400, shortPasswordRegister.statusCode(), "Short password registration must return 400");
 
             HttpResponse<String> logoutResponse = client.send(
                     HttpRequest.newBuilder()

@@ -92,7 +92,7 @@ public class DataServlet
                     writeResponse(req, resp, result);
             }
             else if (latest != null) {
-                int n = number != null ? Integer.parseInt(number) : 3;
+                int n = number != null ? Math.clamp(Integer.parseInt(number), 1, 1000) : 3;
                 log("latest = " + latest + " " + n);
                 JsonArray result = couch.latest(latest, n, false);
                 if (result != null)
