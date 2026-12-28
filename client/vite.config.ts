@@ -5,6 +5,7 @@ export default defineConfig({
   base: '/app/',
   resolve: {
     extensions: ['.ts', '.mts', '.mjs', '.js', '.json'],
+    dedupe: ['lit', 'katex', 'jsxgraph', 'asciimath2tex'],
   },
   server: {
     port: 9000,

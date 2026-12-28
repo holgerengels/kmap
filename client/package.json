@@ -61,5 +61,11 @@
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0"
+  },
+  "overrides": {
+    "katex": "^0.19.1",
+    "lit": "^2.8.0",
+    "jsxgraph": "^1.14.4",
+    "asciimath2tex": "^1.5.0"
   }
 }
