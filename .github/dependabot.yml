@@ -7,6 +7,10 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Berlin"
+    # Minor/Patch werden automatisch gemergt: frische (evtl. kompromittierte) Releases erst abwarten.
+    # Sicherheitsupdates sind davon ausgenommen.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       server-minor-patch:
@@ -21,6 +25,10 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Berlin"
+    # Minor/Patch werden automatisch gemergt: frische (evtl. kompromittierte) Releases erst abwarten.
+    # Sicherheitsupdates sind davon ausgenommen.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       client-minor-patch:
@@ -35,6 +43,10 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Berlin"
+    # Minor/Patch werden automatisch gemergt: frische (evtl. kompromittierte) Releases erst abwarten.
+    # Sicherheitsupdates sind davon ausgenommen.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       snappy-minor-patch:
@@ -49,6 +61,10 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Berlin"
+    # Minor/Patch werden automatisch gemergt: frische (evtl. kompromittierte) Releases erst abwarten.
+    # Sicherheitsupdates sind davon ausgenommen.
+    cooldown:
+      default-days: 7
     groups:
       actions-minor-patch:
         update-types:

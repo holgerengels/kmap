@@ -1,130 +1,95 @@
-name: Dependabot Auto-Merge & Publish
+# Identisch in tix, synx, zsl-arbeitshefte-katalog, goplantatree und kmap – Änderungen bitte überall übernehmen.
+name: Dependabot Auto-Merge
 
 on:
   workflow_run:
     workflows: ["CI & Docker Publish"]
     types: [completed]
+  # Manuell starten, um liegengebliebene PRs nachzuholen
+  workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
-  packages: write
+  actions: write
 
+# GitHub lässt nur einen Lauf warten und bricht ältere wartende ab.
+# Das ist unkritisch, weil jeder Lauf alle offenen PRs prüft.
 concurrency:
-  group: dependabot-automerge-master
+  group: dependabot-automerge
   cancel-in-progress: false
 
 jobs:
-  merge:
-    name: Auto-Merge Minor/Patch PR
+  automerge:
+    name: Auto-Merge Minor/Patch
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.actor.login == 'dependabot[bot]'
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.actor.login == 'dependabot[bot]'
+      )
     runs-on: ubuntu-latest
-    outputs:
-      merged: ${{ steps.merge.outputs.merged }}
-      master_sha: ${{ steps.sha.outputs.master_sha }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.repository.default_branch }}
     steps:
-      - name: Prüfe Dependabot-PR & merge Minor/Patch automatisch
+      - name: Merge grüne Minor-/Patch-PRs von Dependabot
         id: merge
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          PR_JSON=$(gh api "repos/${REPO}/pulls?state=open&base=master" \
-            --jq "[.[] | select(.head.sha == \"${HEAD_SHA}\" and (.user.login == \"dependabot[bot]\" or .user.login == \"app/dependabot\"))][0]")
 
-          if [ -z "${PR_JSON}" ] || [ "${PR_JSON}" = "null" ]; then
-            echo "Kein offener Dependabot-PR für Commit ${HEAD_SHA} gefunden."
-            echo "merged=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          # Erfolgreich, wenn alle Updates der Commit-Message (stdin) Minor oder Patch sind.
+          # Bei Sicherheitsupdates fehlt der update-type, dann zählen die Versionsnummern ("from 1.2.3 to 1.4.0").
+          is_minor_or_patch() {
+            local msg types
+            msg=$(cat)
+            grep -q 'updated-dependencies:' <<< "${msg}" || return 1
+            types=$(sed -nE 's/^[[:space:]]*update-type:[[:space:]]*([^[:space:]]+).*$/\1/p' <<< "${msg}")
+            if [ -n "${types}" ]; then
+              ! grep -qvE '^(version|security)-update:semver-(patch|minor)$' <<< "${types}"
+            else
+              { grep -oE 'from v?[0-9][^[:space:]]* to v?[0-9][^[:space:]]*' <<< "${msg}" || true; } |
+                awk '{ sub(/^v/, "", $2); sub(/^v/, "", $4); split($2, a, "."); split($4, b, ".")
+                       n++; if (a[1] != b[1] || a[1] == "0") bad = 1 }
+                     END { exit (n == 0 || bad) }'
+            fi
+          }
 
-          PR_NUMBER=$(printf '%s' "${PR_JSON}" | jq -r '.number')
-          COMMIT_MSGS=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/commits" --jq '.[].commit.message')
+          merged=false
+          prs=$(gh api "repos/${REPO}/pulls?state=open&base=${BRANCH}&sort=created&direction=asc&per_page=100" \
+            --jq '.[] | select(.user.login == "dependabot[bot]") | "\(.number) \(.head.sha)"')
 
-          if ! printf '%s\n' "${COMMIT_MSGS}" | grep -q 'updated-dependencies:'; then
-            echo "Keine Dependabot-Metadaten in PR #${PR_NUMBER} gefunden – überspringe Auto-Merge."
-            echo "merged=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          while read -r number sha; do
+            [ -n "${number}" ] || continue
 
-          if printf '%s\n' "${COMMIT_MSGS}" | grep -qE 'update-type:[[:space:]]*(version|security)-update:semver-major'; then
-            echo "PR #${PR_NUMBER} enthält ein Major-Update – bleibt zur manuellen Prüfung offen."
-            echo "merged=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+            if ! gh api "repos/${REPO}/pulls/${number}/commits" --jq '.[].commit.message' | is_minor_or_patch; then
+              echo "PR #${number}: Major- oder unklares Update – bleibt zur manuellen Prüfung offen."
+              continue
+            fi
 
-          echo "Merge grünen Minor-/Patch-PR #${PR_NUMBER} (${HEAD_SHA})..."
-          gh pr merge "${PR_NUMBER}" \
-            --repo "${REPO}" \
-            --squash \
-            --delete-branch \
-            --match-head-commit "${HEAD_SHA}"
-          echo "merged=true" >> "$GITHUB_OUTPUT"
+            green=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=pull_request&status=success" --jq '.total_count')
+            if [ "${green}" -eq 0 ]; then
+              echo "PR #${number}: CI für ${sha} nicht grün – übersprungen."
+              continue
+            fi
 
-      # Merges über GITHUB_TOKEN lösen keinen neuen `on: push`-Workflow aus,
-      # daher ermitteln wir den frisch gemergten master-Commit hier für den nachfolgenden Publish-Job.
-      - name: Checkout aktualisiertes master
+            # Direkt nach einem anderen Merge kann GitHub kurz ablehnen, daher ein zweiter Versuch.
+            # Bei Konflikten aktualisiert Dependabot den PR selbst, danach läuft dieser Workflow erneut.
+            for attempt in 1 2; do
+              if gh pr merge "${number}" --repo "${REPO}" --squash --delete-branch --match-head-commit "${sha}"; then
+                echo "PR #${number}: gemergt."
+                merged=true
+                break
+              fi
+              [ "${attempt}" -eq 2 ] && echo "::warning::PR #${number} konnte nicht gemergt werden." || sleep 10
+            done
+          done <<< "${prs}"
+
+          echo "merged=${merged}" >> "$GITHUB_OUTPUT"
+
+      # Merges mit GITHUB_TOKEN lösen kein `on: push` aus. Die CI testet den gemergten Stand und pusht das Image.
+      - name: Starte CI & Docker Publish
         if: steps.merge.outputs.merged == 'true'
-        uses: actions/checkout@v7
-        with:
-          ref: master
-
-      - name: Ermittle neuen master-Commit-SHA
-        if: steps.merge.outputs.merged == 'true'
-        id: sha
-        run: echo "master_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-  publish:
-    name: Build & Push GHCR (${{ matrix.name }})
-    needs: merge
-    if: needs.merge.outputs.merged == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: kmap-server
-            dockerfile: deploy/server.docker
-          - name: kmap-frontend
-            dockerfile: deploy/frontend.docker
-          - name: kmap-snappy
-            dockerfile: deploy/snappy.docker
-    steps:
-      - name: Checkout aktualisiertes master
-        uses: actions/checkout@v7
-        with:
-          ref: master
-
-      - name: Compute lowercase GHCR owner
-        id: meta
-        run: echo "owner=$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          pull: true
-          push: true
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          tags: |
-            ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:latest
-            ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.name }}:sha-${{ needs.merge.outputs.master_sha }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+        run: gh workflow run ci.yml --repo "${REPO}" --ref "${BRANCH}"
